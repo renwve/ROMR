@@ -271,6 +271,119 @@ type StructuredResponse = {
   followUp?: string;
 };
 
+type SelectedPlaceContext = {
+  id: string;
+  name: string;
+  location?: string;
+  category?: string;
+  description?: string;
+  why?: string;
+  bestTime?: string;
+  flightTime?: string;
+  stay?: string;
+  highlights?: string[];
+};
+
+function validateSelectedPlace(value: unknown): SelectedPlaceContext | null {
+  if (value === null || value === undefined) return null;
+
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid selected place.");
+  }
+
+  const place = value as Record<string, unknown>;
+
+  if (
+    typeof place.id !== "string" ||
+    typeof place.name !== "string" ||
+    !place.id.trim() ||
+    !place.name.trim() ||
+    place.id.length > 200 ||
+    place.name.length > 200
+  ) {
+    throw new Error("Invalid selected place.");
+  }
+
+  const optionalString = (key: string, maxLength = 1000) => {
+    const field = place[key];
+
+    if (field === undefined) return undefined;
+
+    if (typeof field !== "string" || field.length > maxLength) {
+      throw new Error("Invalid selected place.");
+    }
+
+    return field;
+  };
+
+  let highlights: string[] | undefined;
+
+  if (place.highlights !== undefined) {
+    if (
+      !Array.isArray(place.highlights) ||
+      place.highlights.length > 12 ||
+      !place.highlights.every(
+        (item) => typeof item === "string" && item.length <= 200,
+      )
+    ) {
+      throw new Error("Invalid selected place.");
+    }
+
+    highlights = place.highlights;
+  }
+
+  return {
+    id: place.id,
+    name: place.name,
+    location: optionalString("location", 200),
+    category: optionalString("category", 100),
+    description: optionalString("description"),
+    why: optionalString("why"),
+    bestTime: optionalString("bestTime", 200),
+    flightTime: optionalString("flightTime", 200),
+    stay: optionalString("stay", 200),
+    highlights,
+  };
+}
+
+function buildPlaceContext(place: SelectedPlaceContext | null) {
+  if (!place) return "";
+
+  return `
+SELECTED PLACE CONTEXT:
+
+The user opened this conversation by selecting a specific recommendation.
+The selected place is the main subject of this conversation.
+
+Selected place details:
+${JSON.stringify(place, null, 2)}
+
+IMPORTANT RULES FOR THIS CONVERSATION:
+- Treat the selected place above as the destination the user is referring to.
+- Words and phrases such as "this", "here", "there", "that place",
+  "it", and "the destination" refer to this selected place unless
+  the user clearly introduces another destination.
+- Maintain this context throughout all follow-up messages.
+- Do not ask which destination the user means when the selected place
+  already answers that question.
+- Do not silently replace the selected destination with another place.
+- If the user asks to plan a trip, create an itinerary for this place.
+- If the user asks about food, recommend cuisine and dishes relevant
+  to this place.
+- If the user asks about costs, use this place as the budget destination.
+- If the user asks about accommodation, suggest relevant areas for this place.
+- If the user asks about transportation, interpret the question in relation
+  to this place.
+- If the user asks for more information, expand on this specific place.
+- Use the supplied details as context, not as proof of facts that are missing.
+- Never invent specific details from the selected place data.
+- If the user explicitly changes destinations, follow their new request.
+
+The selected place is persistent conversation context, not a restriction
+on what the user is allowed to ask.
+`;
+}
+
 function parseAIResponse(content: string): StructuredResponse {
   const cleaned = content
     .replace(/^```(?:json)?\s*/i, "")
@@ -338,7 +451,7 @@ export default async function handler(
       });
     }
 
-    const { messages } = req.body ?? {};
+    const { messages, selectedPlace: rawSelectedPlace } = req.body ?? {};
 
     if (
       !Array.isArray(messages) ||
@@ -349,6 +462,8 @@ export default async function handler(
         error: "Invalid messages.",
       });
     }
+
+    const selectedPlace = validateSelectedPlace(rawSelectedPlace);
 
     const validMessages = messages.map((message) => {
       if (
@@ -375,7 +490,10 @@ export default async function handler(
       body: JSON.stringify({
         model: MODEL,
         messages: [
-          { role: "system", content: SYSTEM_PROMPT },
+          {
+            role: "system",
+            content: `${SYSTEM_PROMPT}\n${buildPlaceContext(selectedPlace)}`,
+          },
           ...validMessages,
         ],
         max_tokens: 2200,
