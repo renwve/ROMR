@@ -1,9 +1,8 @@
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
-const GROQ_API_URL =
-  'https://api.groq.com/openai/v1/chat/completions';
-
+const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const UNSPLASH_API_URL = 'https://api.unsplash.com/search/photos';
 const MODEL = 'openai/gpt-oss-120b';
 
 const CATEGORIES = ['Travel', 'Food', 'Hang Out'] as const;
@@ -16,6 +15,66 @@ type ExploreRequest = {
   travellerTypes: string[];
   homeCity: string | null;
   homeCountry: string | null;
+};
+
+type ExplorePlace = {
+  id: string;
+  title: string;
+  detail: string;
+  category: Category;
+  location: string;
+  description: string;
+  why: string;
+  bestTime: string;
+  highlights: string[];
+  imageQuery?: string;
+  action?: string;
+  flightTime?: string;
+  stay?: string;
+  imageUrl?: string | null;
+  photographer?: string | null;
+  photographerUrl?: string | null;
+  photoUrl?: string | null;
+};
+
+type ExploreSection = {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: Category;
+  refine: boolean;
+  places: ExplorePlace[];
+};
+
+type ExploreFeed = {
+  dailyRecs: ExplorePlace[];
+  sections: ExploreSection[];
+};
+
+type UnsplashPhoto = {
+  urls?: {
+    regular?: string;
+  };
+  links?: {
+    html?: string;
+  };
+  user?: {
+    name?: string;
+    links?: {
+      html?: string;
+    };
+  };
+};
+
+type UnsplashSearchResult = {
+  results?: UnsplashPhoto[];
+};
+
+type UnsplashImage = {
+  imageUrl: string;
+  photographer: string;
+  photographerUrl: string;
+  photoUrl: string;
 };
 
 const SYSTEM_PROMPT = `
@@ -42,6 +101,9 @@ PERSONALIZATION RULES:
 - Do not include ratings, rankings, popularity scores, or unsupported claims.
 - Keep titles short and descriptions concise.
 - Avoid repeating destinations or experiences.
+- imageQuery must describe a real, recognizable place or the type of scene to search for.
+- Make imageQuery specific enough to find a relevant photograph on Unsplash.
+- Do not put photographer names, URLs, or image URLs in imageQuery.
 
 CATEGORY REQUIREMENTS:
 - Use only Travel, Food, and Hang Out.
@@ -70,7 +132,7 @@ Use this exact structure:
       "flightTime": "",
       "stay": "",
       "highlights": ["Highlight one", "Highlight two"],
-      "imageQuery": "Concise image-search phrase"
+      "imageQuery": "Specific Unsplash search phrase"
     }
   ],
   "sections": [
@@ -91,7 +153,7 @@ Use this exact structure:
           "why": "Why this matches the traveller.",
           "bestTime": "General recommended period.",
           "highlights": ["Highlight one", "Highlight two"],
-          "imageQuery": "Concise image-search phrase"
+          "imageQuery": "Specific Unsplash search phrase"
         }
       ]
     }
@@ -104,7 +166,7 @@ EXACT CONTENT QUANTITIES:
 - Return exactly 3 places in every section.
 - Every place in a section must have the same category as its parent section.
 - Set refine to true for one section in each category and false for the other.
-- Generate natural, distinctive section titles. Examples of possible styles include "Newly Discovered", "Worth the Detour", "Hidden in Plain Sight", and "A Taste of Somewhere".
+- Generate natural, distinctive section titles. Examples include "Newly Discovered", "Worth the Detour", "Hidden in Plain Sight", and "A Taste of Somewhere".
 - Do not use the same section titles every time.
 - Do not repeat the same place in dailyRecs and sections excessively.
 - Keep descriptions and subtitles brief.
@@ -142,21 +204,23 @@ function normalizeDestinations(value: unknown): string[] {
     throw new Error('Invalid destinations.');
   }
 
-  return value.map((item) => {
-    if (typeof item === 'string') {
-      return item.trim();
-    }
-
-    if (item && typeof item === 'object') {
-      const destination = item as Record<string, unknown>;
-
-      if (typeof destination.name === 'string') {
-        return destination.name.trim();
+  return value
+    .map((item) => {
+      if (typeof item === 'string') {
+        return item.trim();
       }
-    }
 
-    throw new Error('Invalid destination format.');
-  }).filter(Boolean);
+      if (item && typeof item === 'object') {
+        const destination = item as Record<string, unknown>;
+
+        if (typeof destination.name === 'string') {
+          return destination.name.trim();
+        }
+      }
+
+      throw new Error('Invalid destination format.');
+    })
+    .filter(Boolean);
 }
 
 function validateRequest(value: unknown): ExploreRequest {
@@ -170,7 +234,10 @@ function validateRequest(value: unknown): ExploreRequest {
   const travelScope = normalizeList(input.travelScope);
   const travellerTypes = normalizeList(input.travellerTypes);
 
-  if (destinations.length > 5 || destinations.some((item) => item.length > 120)) {
+  if (
+    destinations.length > 5 ||
+    destinations.some((item) => item.length > 120)
+  ) {
     throw new Error('Invalid destinations.');
   }
 
@@ -216,77 +283,282 @@ function isCategory(value: unknown): value is Category {
   return CATEGORIES.includes(value as Category);
 }
 
-function validatePlace(place: any, category: Category): boolean {
+function isStringArray(value: unknown): value is string[] {
   return (
-    place &&
-    typeof place === 'object' &&
-    typeof place.id === 'string' &&
-    typeof place.title === 'string' &&
-    typeof place.detail === 'string' &&
-    place.category === category &&
-    typeof place.location === 'string' &&
-    typeof place.description === 'string' &&
-    typeof place.why === 'string' &&
-    typeof place.bestTime === 'string' &&
-    Array.isArray(place.highlights)
+    Array.isArray(value) &&
+    value.every((item) => typeof item === 'string')
   );
 }
 
-function parseFeed(content: string) {
+function validatePlace(
+  place: unknown,
+  category: Category,
+): place is ExplorePlace {
+  if (!place || typeof place !== 'object' || Array.isArray(place)) {
+    return false;
+  }
+
+  const item = place as Record<string, unknown>;
+
+  return (
+    typeof item.id === 'string' &&
+    item.id.trim().length > 0 &&
+    typeof item.title === 'string' &&
+    item.title.trim().length > 0 &&
+    typeof item.detail === 'string' &&
+    item.category === category &&
+    typeof item.location === 'string' &&
+    typeof item.description === 'string' &&
+    typeof item.why === 'string' &&
+    typeof item.bestTime === 'string' &&
+    isStringArray(item.highlights) &&
+    (item.imageQuery === undefined ||
+      typeof item.imageQuery === 'string')
+  );
+}
+
+function parseFeed(content: string): ExploreFeed {
   const cleaned = content
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/, '')
     .trim();
 
-  const parsed = JSON.parse(cleaned);
+  const parsed: unknown = JSON.parse(cleaned);
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('The AI returned an invalid Explore feed.');
+  }
+
+  const feed = parsed as Record<string, unknown>;
 
   if (
-    !parsed ||
-    !Array.isArray(parsed.dailyRecs) ||
-    !Array.isArray(parsed.sections)
+    !Array.isArray(feed.dailyRecs) ||
+    !Array.isArray(feed.sections)
   ) {
     throw new Error('The AI returned an invalid Explore feed.');
   }
 
-  if (parsed.dailyRecs.length !== 15 || parsed.sections.length !== 6) {
+  if (feed.dailyRecs.length !== 15 || feed.sections.length !== 6) {
     throw new Error('The AI returned incomplete Explore content.');
   }
 
   for (const category of CATEGORIES) {
-    const recs = parsed.dailyRecs.filter(
-      (rec: any) => rec.category === category,
+    const recs = feed.dailyRecs.filter(
+      (rec) =>
+        rec &&
+        typeof rec === 'object' &&
+        (rec as Record<string, unknown>).category === category,
     );
 
-    const sections = parsed.sections.filter(
-      (section: any) => section.category === category,
+    const sections = feed.sections.filter(
+      (section) =>
+        section &&
+        typeof section === 'object' &&
+        (section as Record<string, unknown>).category === category,
     );
 
     if (recs.length !== 5 || sections.length !== 2) {
-      throw new Error(`The AI returned incomplete ${category} content.`);
+      throw new Error(
+        `The AI returned incomplete ${category} content.`,
+      );
     }
 
-    if (!recs.every((rec: any) => validatePlace(rec, category))) {
-      throw new Error(`Invalid daily recommendations for ${category}.`);
+    if (!recs.every((rec) => validatePlace(rec, category))) {
+      throw new Error(
+        `Invalid daily recommendations for ${category}.`,
+      );
     }
+
+    let refineCount = 0;
 
     for (const section of sections) {
       if (
-        typeof section.id !== 'string' ||
-        typeof section.title !== 'string' ||
-        typeof section.subtitle !== 'string' ||
-        typeof section.refine !== 'boolean' ||
-        !Array.isArray(section.places) ||
-        section.places.length !== 3 ||
-        !section.places.every((place: any) =>
+        !section ||
+        typeof section !== 'object' ||
+        Array.isArray(section)
+      ) {
+        throw new Error(`Invalid generated section for ${category}.`);
+      }
+
+      const item = section as Record<string, unknown>;
+
+      if (
+        typeof item.id !== 'string' ||
+        typeof item.title !== 'string' ||
+        typeof item.subtitle !== 'string' ||
+        typeof item.refine !== 'boolean' ||
+        !Array.isArray(item.places) ||
+        item.places.length !== 3 ||
+        !item.places.every((place) =>
           validatePlace(place, category),
         )
       ) {
         throw new Error(`Invalid generated section for ${category}.`);
       }
+
+      if (item.refine) {
+        refineCount += 1;
+      }
+    }
+
+    if (refineCount !== 1) {
+      throw new Error(
+        `Each ${category} category must have exactly one Refine section.`,
+      );
     }
   }
 
-  return parsed;
+  return {
+    dailyRecs: feed.dailyRecs as ExplorePlace[],
+    sections: feed.sections as ExploreSection[],
+  };
+}
+
+function addUnsplashAttributionParams(value: string): string {
+  try {
+    const url = new URL(value);
+
+    url.searchParams.set('utm_source', 'romr');
+    url.searchParams.set('utm_medium', 'referral');
+
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
+
+async function getUnsplashImage(
+  imageQuery: string,
+  title: string,
+  location: string,
+): Promise<UnsplashImage | null> {
+  const accessKey = process.env.UNSPLASH_ACCESS_KEY;
+
+  if (!accessKey) {
+    console.warn('UNSPLASH_ACCESS_KEY is not configured.');
+    return null;
+  }
+
+  const query =
+    imageQuery.trim() || `${title} ${location}`.trim();
+
+  const url = new URL(UNSPLASH_API_URL);
+
+  url.searchParams.set('query', query);
+  url.searchParams.set('per_page', '1');
+  url.searchParams.set('orientation', 'landscape');
+  url.searchParams.set('content_filter', 'high');
+
+  try {
+    const response = await fetch(url.toString(), {
+      headers: {
+        Authorization: `Client-ID ${accessKey}`,
+        'Accept-Version': 'v1',
+      },
+    });
+
+    if (!response.ok) {
+      console.error(
+        'Unsplash search failed:',
+        response.status,
+        await response.text(),
+      );
+      return null;
+    }
+
+    const data = (await response.json()) as UnsplashSearchResult;
+    const photo = data.results?.[0];
+
+    if (!photo?.urls?.regular) {
+      return null;
+    }
+
+    const photographerUrl =
+      photo.user?.links?.html ?? 'https://unsplash.com/';
+
+    const photoUrl =
+      photo.links?.html ?? 'https://unsplash.com/';
+
+    return {
+      imageUrl: photo.urls.regular,
+      photographer:
+        photo.user?.name ?? 'Unsplash photographer',
+      photographerUrl:
+        addUnsplashAttributionParams(photographerUrl),
+      photoUrl: addUnsplashAttributionParams(photoUrl),
+    };
+  } catch (error) {
+    console.error('Unsplash request failed:', error);
+    return null;
+  }
+}
+
+async function attachImages(feed: ExploreFeed): Promise<ExploreFeed> {
+  const places = [
+    ...feed.dailyRecs,
+    ...feed.sections.flatMap((section) => section.places),
+  ];
+
+  // Avoid searching Unsplash more than once for identical queries.
+  const uniquePlaces = new Map<string, ExplorePlace>();
+
+  for (const place of places) {
+    const query = (
+      place.imageQuery?.trim() ||
+      `${place.title} ${place.location}`
+    )
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+
+    if (!uniquePlaces.has(query)) {
+      uniquePlaces.set(query, place);
+    }
+  }
+
+  const imageResults = new Map<string, UnsplashImage | null>();
+  const jobs = Array.from(uniquePlaces.entries());
+
+  // Keep the number of simultaneous Unsplash requests reasonable.
+  let nextJob = 0;
+
+  const worker = async () => {
+    while (nextJob < jobs.length) {
+      const currentIndex = nextJob++;
+      const [query, place] = jobs[currentIndex];
+
+      const image = await getUnsplashImage(
+        place.imageQuery ?? '',
+        place.title,
+        place.location,
+      );
+
+      imageResults.set(query, image);
+    }
+  };
+
+  const workerCount = Math.min(4, jobs.length);
+
+  await Promise.all(
+    Array.from({ length: workerCount }, () => worker()),
+  );
+
+  for (const place of places) {
+    const query = (
+      place.imageQuery?.trim() ||
+      `${place.title} ${place.location}`
+    )
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+
+    const image = imageResults.get(query) ?? null;
+
+    place.imageUrl = image?.imageUrl ?? null;
+    place.photographer = image?.photographer ?? null;
+    place.photographerUrl = image?.photographerUrl ?? null;
+    place.photoUrl = image?.photoUrl ?? null;
+  }
+
+  return feed;
 }
 
 export default async function handler(
@@ -339,37 +611,73 @@ export default async function handler(
             content: JSON.stringify({
               onboardingPreferences: preferences,
               instruction:
-                'Generate the complete personalized ROMR Explore feed. Follow every category and quantity requirement.',
+                'Generate the complete personalized ROMR Explore feed. Follow every category and quantity requirement. Return only valid JSON.',
             }),
           },
         ],
+
+        // JSON response configuration
         response_format: {
           type: 'json_object',
         },
-        max_tokens: 10000,
-        temperature: 0.8,
+
+        // GPT-OSS configuration
+        include_reasoning: false,
+        reasoning_effort: 'low',
+
+        // Give the model enough room for the complete feed
+        max_completion_tokens: 16000,
+
+        // More consistent structured recommendations
+        temperature: 0.4,
       }),
     });
 
-    const result = await groqResponse.json();
+    // Safely read the Groq response.
+    const responseText = await groqResponse.text();
+
+    let result: Record<string, any>;
+
+    try {
+      result = JSON.parse(responseText);
+    } catch {
+      console.error('Groq returned a non-JSON response:', responseText);
+
+      return res.status(502).json({
+        error: 'Groq returned an invalid API response.',
+      });
+    }
 
     if (!groqResponse.ok) {
-      console.error('Groq Explore error:', result);
+      console.error(
+        'Groq Explore error:',
+        JSON.stringify(result, null, 2),
+      );
 
       return res.status(502).json({
         error:
           result?.error?.message ??
           'Groq could not generate the Explore feed.',
+        details: result?.error?.failed_generation ?? null,
       });
     }
 
     const content = result.choices?.[0]?.message?.content;
 
     if (typeof content !== 'string' || !content.trim()) {
+      console.error(
+        'Groq returned an empty response:',
+        JSON.stringify(result, null, 2),
+      );
+
       throw new Error('The AI returned an empty Explore feed.');
     }
 
+    // Validate the complete AI-generated feed.
     const feed = parseFeed(content);
+
+    // Image lookup is optional: if Unsplash fails, the feed still works.
+    await attachImages(feed);
 
     return res.status(200).json({
       feed,
