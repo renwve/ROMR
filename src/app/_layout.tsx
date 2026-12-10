@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { NewPlanProvider } from '@/features/new-plan/NewPlanContext';
 import { SplashPage } from '@/components/SplashPage';
 import { colors } from '@/constants/theme';
 import { OnboardingProvider, useOnboarding } from '@/features/onboarding/OnboardingContext';
@@ -48,7 +49,9 @@ export default function RootLayout() {
         <CollectionsProvider>
           <SavesProvider>
             <ToastProvider>
-              <RootStack />
+              <NewPlanProvider>
+                <RootStack />
+              </NewPlanProvider>
             </ToastProvider>
           </SavesProvider>
         </CollectionsProvider>
