@@ -77,6 +77,19 @@ type UnsplashImage = {
   photoUrl: string;
 };
 
+type GroqResponse = {
+  choices?: Array<{
+    finish_reason?: string | null;
+    message?: {
+      content?: string | null;
+    };
+  }>;
+  error?: {
+    message?: string;
+    failed_generation?: string;
+  };
+};
+
 const SYSTEM_PROMPT = `
 You are ROMR, a worldwide travel and local-discovery recommendation engine.
 
@@ -113,7 +126,12 @@ CATEGORY REQUIREMENTS:
 - Food includes restaurants, cafes, bakeries, markets, and local food experiences.
 - Hang Out includes activities, entertainment, shopping areas, nightlife, and social experiences.
 
-RETURN VALID JSON ONLY.
+OUTPUT REQUIREMENTS:
+- Return valid JSON only.
+- Do not use Markdown fences.
+- Do not include explanations before or after the JSON.
+- Do not omit any required fields.
+- Keep all descriptions concise to avoid unnecessarily large output.
 
 Use this exact structure:
 
@@ -166,12 +184,16 @@ EXACT CONTENT QUANTITIES:
 - Return exactly 3 places in every section.
 - Every place in a section must have the same category as its parent section.
 - Set refine to true for one section in each category and false for the other.
-- Generate natural, distinctive section titles. Examples include "Newly Discovered", "Worth the Detour", "Hidden in Plain Sight", and "A Taste of Somewhere".
+- Generate natural, distinctive section titles.
 - Do not use the same section titles every time.
 - Do not repeat the same place in dailyRecs and sections excessively.
 - Keep descriptions and subtitles brief.
 - Use a varied mixture of well-known destinations and less-obvious discoveries.
 - Do not claim that a place is currently open or that an event is currently happening.
+
+IMPORTANT:
+The required output contains 33 places in total.
+Complete every array before finishing the response.
 `;
 
 const allowedScopes = ['Local', 'Domestic', 'International'];
@@ -279,10 +301,6 @@ function validateRequest(value: unknown): ExploreRequest {
   };
 }
 
-function isCategory(value: unknown): value is Category {
-  return CATEGORIES.includes(value as Category);
-}
-
 function isStringArray(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
@@ -317,53 +335,100 @@ function validatePlace(
   );
 }
 
+function isRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value)
+  );
+}
+
+function getCategoryCount(
+  items: unknown[],
+  category: Category,
+): number {
+  return items.filter(
+    (item) => isRecord(item) && item.category === category,
+  ).length;
+}
+
 function parseFeed(content: string): ExploreFeed {
   const cleaned = content
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/, '')
     .trim();
 
-  const parsed: unknown = JSON.parse(cleaned);
+  let parsed: unknown;
 
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    console.error('Groq returned invalid JSON:', cleaned.slice(-1500));
+    throw new Error('The AI returned invalid JSON.');
+  }
+
+  if (!isRecord(parsed)) {
     throw new Error('The AI returned an invalid Explore feed.');
   }
 
-  const feed = parsed as Record<string, unknown>;
+  const rawDailyRecs = parsed.dailyRecs;
+  const rawSections = parsed.sections;
 
   if (
-    !Array.isArray(feed.dailyRecs) ||
-    !Array.isArray(feed.sections)
+    !Array.isArray(rawDailyRecs) ||
+    !Array.isArray(rawSections)
   ) {
     throw new Error('The AI returned an invalid Explore feed.');
   }
 
-  if (feed.dailyRecs.length !== 15 || feed.sections.length !== 6) {
-    throw new Error('The AI returned incomplete Explore content.');
+  // Explicitly narrow the arrays to avoid TypeScript unknown errors.
+  const dailyRecs: unknown[] = rawDailyRecs;
+  const sections: unknown[] = rawSections;
+
+  if (dailyRecs.length !== 15 || sections.length !== 6) {
+    console.error('Incomplete Explore feed:', {
+      dailyRecs: {
+        count: dailyRecs.length,
+        byCategory: CATEGORIES.map((category) => ({
+          category,
+          count: getCategoryCount(dailyRecs, category),
+        })),
+      },
+      sections: {
+        count: sections.length,
+        byCategory: CATEGORIES.map((category) => ({
+          category,
+          count: getCategoryCount(sections, category),
+        })),
+      },
+    });
+
+    throw new Error(
+      `Incomplete Explore content: received ${dailyRecs.length}/15 recommendations and ${sections.length}/6 sections.`,
+    );
   }
 
   for (const category of CATEGORIES) {
-    const recs = feed.dailyRecs.filter(
-      (rec) =>
-        rec &&
-        typeof rec === 'object' &&
-        (rec as Record<string, unknown>).category === category,
+    const categoryRecs = dailyRecs.filter(
+      (rec) => isRecord(rec) && rec.category === category,
     );
 
-    const sections = feed.sections.filter(
+    const categorySections = sections.filter(
       (section) =>
-        section &&
-        typeof section === 'object' &&
-        (section as Record<string, unknown>).category === category,
+        isRecord(section) && section.category === category,
     );
 
-    if (recs.length !== 5 || sections.length !== 2) {
+    if (categoryRecs.length !== 5 || categorySections.length !== 2) {
       throw new Error(
         `The AI returned incomplete ${category} content.`,
       );
     }
 
-    if (!recs.every((rec) => validatePlace(rec, category))) {
+    if (
+      !categoryRecs.every((rec) => validatePlace(rec, category))
+    ) {
       throw new Error(
         `Invalid daily recommendations for ${category}.`,
       );
@@ -371,20 +436,20 @@ function parseFeed(content: string): ExploreFeed {
 
     let refineCount = 0;
 
-    for (const section of sections) {
-      if (
-        !section ||
-        typeof section !== 'object' ||
-        Array.isArray(section)
-      ) {
-        throw new Error(`Invalid generated section for ${category}.`);
+    for (const section of categorySections) {
+      if (!isRecord(section)) {
+        throw new Error(
+          `Invalid generated section for ${category}.`,
+        );
       }
 
-      const item = section as Record<string, unknown>;
+      const item = section;
 
       if (
         typeof item.id !== 'string' ||
+        item.id.trim().length === 0 ||
         typeof item.title !== 'string' ||
+        item.title.trim().length === 0 ||
         typeof item.subtitle !== 'string' ||
         typeof item.refine !== 'boolean' ||
         !Array.isArray(item.places) ||
@@ -393,7 +458,9 @@ function parseFeed(content: string): ExploreFeed {
           validatePlace(place, category),
         )
       ) {
-        throw new Error(`Invalid generated section for ${category}.`);
+        throw new Error(
+          `Invalid generated section for ${category}.`,
+        );
       }
 
       if (item.refine) {
@@ -409,8 +476,8 @@ function parseFeed(content: string): ExploreFeed {
   }
 
   return {
-    dailyRecs: feed.dailyRecs as ExplorePlace[],
-    sections: feed.sections as ExploreSection[],
+    dailyRecs: dailyRecs as ExplorePlace[],
+    sections: sections as ExploreSection[],
   };
 }
 
@@ -463,6 +530,7 @@ async function getUnsplashImage(
         response.status,
         await response.text(),
       );
+
       return null;
     }
 
@@ -499,7 +567,6 @@ async function attachImages(feed: ExploreFeed): Promise<ExploreFeed> {
     ...feed.sections.flatMap((section) => section.places),
   ];
 
-  // Avoid searching Unsplash more than once for identical queries.
   const uniquePlaces = new Map<string, ExplorePlace>();
 
   for (const place of places) {
@@ -518,10 +585,9 @@ async function attachImages(feed: ExploreFeed): Promise<ExploreFeed> {
   const imageResults = new Map<string, UnsplashImage | null>();
   const jobs = Array.from(uniquePlaces.entries());
 
-  // Keep the number of simultaneous Unsplash requests reasonable.
   let nextJob = 0;
 
-  const worker = async () => {
+  const worker = async (): Promise<void> => {
     while (nextJob < jobs.length) {
       const currentIndex = nextJob++;
       const [query, place] = jobs[currentIndex];
@@ -611,37 +677,31 @@ export default async function handler(
             content: JSON.stringify({
               onboardingPreferences: preferences,
               instruction:
-                'Generate the complete personalized ROMR Explore feed. Follow every category and quantity requirement. Return only valid JSON.',
+                'Generate all 15 daily recommendations and all 6 sections with 3 places each. Follow the exact requested quantities. Return only valid JSON.',
             }),
           },
         ],
-
-        // JSON response configuration
         response_format: {
           type: 'json_object',
         },
-
-        // GPT-OSS configuration
         include_reasoning: false,
         reasoning_effort: 'low',
-
-        // Give the model enough room for the complete feed
         max_completion_tokens: 16000,
-
-        // More consistent structured recommendations
         temperature: 0.4,
       }),
     });
 
-    // Safely read the Groq response.
     const responseText = await groqResponse.text();
 
-    let result: Record<string, any>;
+    let result: GroqResponse;
 
     try {
-      result = JSON.parse(responseText);
+      result = JSON.parse(responseText) as GroqResponse;
     } catch {
-      console.error('Groq returned a non-JSON response:', responseText);
+      console.error(
+        'Groq returned a non-JSON API response:',
+        responseText,
+      );
 
       return res.status(502).json({
         error: 'Groq returned an invalid API response.',
@@ -650,33 +710,41 @@ export default async function handler(
 
     if (!groqResponse.ok) {
       console.error(
-        'Groq Explore error:',
+        'Groq Explore API error:',
         JSON.stringify(result, null, 2),
       );
 
       return res.status(502).json({
         error:
-          result?.error?.message ??
+          result.error?.message ??
           'Groq could not generate the Explore feed.',
-        details: result?.error?.failed_generation ?? null,
+        details: result.error?.failed_generation ?? null,
       });
     }
 
-    const content = result.choices?.[0]?.message?.content;
+    const choice = result.choices?.[0];
+    const content = choice?.message?.content;
+    const finishReason = choice?.finish_reason;
+
+    console.log('Groq generation finished:', {
+      finishReason,
+      contentLength:
+        typeof content === 'string' ? content.length : 0,
+    });
 
     if (typeof content !== 'string' || !content.trim()) {
-      console.error(
-        'Groq returned an empty response:',
-        JSON.stringify(result, null, 2),
-      );
-
       throw new Error('The AI returned an empty Explore feed.');
     }
 
-    // Validate the complete AI-generated feed.
+    if (finishReason === 'length') {
+      throw new Error(
+        'Groq reached its output token limit before completing the Explore feed. Try again or reduce the amount of generated content.',
+      );
+    }
+
     const feed = parseFeed(content);
 
-    // Image lookup is optional: if Unsplash fails, the feed still works.
+    // Unsplash is optional. Image failures do not invalidate the feed.
     await attachImages(feed);
 
     return res.status(200).json({
