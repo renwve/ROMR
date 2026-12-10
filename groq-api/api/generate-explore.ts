@@ -308,33 +308,6 @@ function isStringArray(value: unknown): value is string[] {
   );
 }
 
-function validatePlace(
-  place: unknown,
-  category: Category,
-): place is ExplorePlace {
-  if (!place || typeof place !== 'object' || Array.isArray(place)) {
-    return false;
-  }
-
-  const item = place as Record<string, unknown>;
-
-  return (
-    typeof item.id === 'string' &&
-    item.id.trim().length > 0 &&
-    typeof item.title === 'string' &&
-    item.title.trim().length > 0 &&
-    typeof item.detail === 'string' &&
-    item.category === category &&
-    typeof item.location === 'string' &&
-    typeof item.description === 'string' &&
-    typeof item.why === 'string' &&
-    typeof item.bestTime === 'string' &&
-    isStringArray(item.highlights) &&
-    (item.imageQuery === undefined ||
-      typeof item.imageQuery === 'string')
-  );
-}
-
 function isRecord(
   value: unknown,
 ): value is Record<string, unknown> {
@@ -345,13 +318,58 @@ function isRecord(
   );
 }
 
-function getCategoryCount(
-  items: unknown[],
+function validatePlace(
+  place: unknown,
   category: Category,
-): number {
-  return items.filter(
-    (item) => isRecord(item) && item.category === category,
-  ).length;
+): place is ExplorePlace {
+  if (!isRecord(place)) {
+    return false;
+  }
+
+  return (
+    typeof place.id === 'string' &&
+    place.id.trim().length > 0 &&
+    typeof place.title === 'string' &&
+    place.title.trim().length > 0 &&
+    typeof place.detail === 'string' &&
+    place.category === category &&
+    typeof place.location === 'string' &&
+    typeof place.description === 'string' &&
+    typeof place.why === 'string' &&
+    typeof place.bestTime === 'string' &&
+    isStringArray(place.highlights) &&
+    (place.imageQuery === undefined ||
+      typeof place.imageQuery === 'string')
+  );
+}
+
+function normalizeDailyRecs(
+  items: unknown[],
+): ExplorePlace[] {
+  const normalized: ExplorePlace[] = [];
+
+  for (const category of CATEGORIES) {
+    const categoryRecs = items.filter(
+      (item) => isRecord(item) && item.category === category,
+    );
+
+    const validRecs = categoryRecs.filter(
+      (item) => validatePlace(item, category),
+    );
+
+    if (validRecs.length < 5) {
+      throw new Error(
+        `The AI returned fewer than 5 valid ${category} recommendations.`,
+      );
+    }
+
+    // Keep exactly five valid recommendations per category.
+    normalized.push(
+      ...(validRecs.slice(0, 5) as ExplorePlace[]),
+    );
+  }
+
+  return normalized;
 }
 
 function parseFeed(content: string): ExploreFeed {
@@ -383,54 +401,29 @@ function parseFeed(content: string): ExploreFeed {
     throw new Error('The AI returned an invalid Explore feed.');
   }
 
-  // Explicitly narrow the arrays to avoid TypeScript unknown errors.
   const dailyRecs: unknown[] = rawDailyRecs;
   const sections: unknown[] = rawSections;
 
-  if (dailyRecs.length !== 15 || sections.length !== 6) {
-    console.error('Incomplete Explore feed:', {
-      dailyRecs: {
-        count: dailyRecs.length,
-        byCategory: CATEGORIES.map((category) => ({
-          category,
-          count: getCategoryCount(dailyRecs, category),
-        })),
-      },
-      sections: {
-        count: sections.length,
-        byCategory: CATEGORIES.map((category) => ({
-          category,
-          count: getCategoryCount(sections, category),
-        })),
-      },
-    });
+  // Normalize extra recommendations instead of rejecting the feed.
+  const normalizedDailyRecs = normalizeDailyRecs(dailyRecs);
+
+  if (sections.length !== 6) {
+    console.error('Invalid Explore section count:', sections.length);
 
     throw new Error(
-      `Incomplete Explore content: received ${dailyRecs.length}/15 recommendations and ${sections.length}/6 sections.`,
+      `Incomplete Explore content: received ${normalizedDailyRecs.length}/15 recommendations and ${sections.length}/6 sections.`,
     );
   }
 
   for (const category of CATEGORIES) {
-    const categoryRecs = dailyRecs.filter(
-      (rec) => isRecord(rec) && rec.category === category,
-    );
-
     const categorySections = sections.filter(
       (section) =>
         isRecord(section) && section.category === category,
     );
 
-    if (categoryRecs.length !== 5 || categorySections.length !== 2) {
+    if (categorySections.length !== 2) {
       throw new Error(
-        `The AI returned incomplete ${category} content.`,
-      );
-    }
-
-    if (
-      !categoryRecs.every((rec) => validatePlace(rec, category))
-    ) {
-      throw new Error(
-        `Invalid daily recommendations for ${category}.`,
+        `The AI returned incomplete ${category} sections.`,
       );
     }
 
@@ -476,7 +469,7 @@ function parseFeed(content: string): ExploreFeed {
   }
 
   return {
-    dailyRecs: dailyRecs as ExplorePlace[],
+    dailyRecs: normalizedDailyRecs,
     sections: sections as ExploreSection[],
   };
 }
