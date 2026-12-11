@@ -1,3 +1,4 @@
+
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -780,13 +781,43 @@ function getSystemPrompt(stage: Stage): string {
   const dailyPrompt =
     stage === 'initial'
       ? `
-Return EXACTLY 15 dailyRecs:
-- First 5 must be Travel.
-- Next 5 must be Food.
-- Final 5 must be Hang Out.
-Every daily recommendation needs action "Start Planning".
+DAILY RECS — MANDATORY:
+
+Generate EXACTLY 15 complete Daily Rec objects.
+
+The category order is STRICT:
+- Positions 1-5: Travel.
+- Positions 6-10: Food.
+- Positions 11-15: Hang Out.
+
+Every Daily Rec MUST contain all of these fields:
+- id
+- title
+- category
+- location
+- description
+- why
+- bestTime
+- highlights
+- imageQuery
+- detail
+- action
+
+Every Daily Rec MUST have action set to "Start Planning".
+
+Do not return abbreviated Daily Rec objects.
+Do not return objects containing only id, title, category, and action.
+Do not omit location, description, why, bestTime, highlights, or imageQuery.
+Do not use null or empty strings for required fields.
+
+IMPORTANT: The Daily Recs are full recommendation objects, not simple titles or references to places.
 `
-      : 'Return dailyRecs as an empty array.';
+      : `
+DAILY RECS:
+
+Return "dailyRecs": [].
+Do not generate Daily Recs during this stage.
+`;
 
   const nearYouPrompt =
     stage === 'nearYou'
@@ -803,8 +834,54 @@ If the home location is insufficient to make a genuine local recommendation, do 
 `
       : '';
 
+  const dailyExample =
+    stage === 'initial'
+      ? `
+DAILY REC EXAMPLE:
+
+Each of the 15 objects must follow this complete structure.
+This is an example of ONE Daily Rec object, not the complete array.
+
+{
+  "id": "daily-travel-1",
+  "title": "Example destination",
+  "category": "Travel",
+  "location": "Kyoto, Japan",
+  "description": "A historic Japanese city known for its temples, traditional streets, gardens, and cultural landmarks.",
+  "why": "It offers a distinctive mix of traditional architecture, cultural experiences, and memorable neighbourhoods.",
+  "bestTime": "March-May and October-November",
+  "highlights": [
+    "Historic temples and shrines",
+    "Traditional streets and gardens",
+    "Local Japanese food"
+  ],
+  "imageQuery": "Kyoto Japan traditional streets temples",
+  "detail": "Explore Kyoto's historic streets, temples, gardens, and local food.",
+  "flightTime": "Varies by departure city",
+  "flightTimeLabel": "Est. Flight time",
+  "stay": "2-4 days",
+  "stayLabel": "Typical Stay",
+  "action": "Start Planning"
+}
+
+The actual response MUST contain 15 complete objects, not just this example.
+`
+      : '';
+
   return `
 You are ROMR, a high-quality worldwide travel and local-discovery recommendation engine.
+
+You are handling the "${stage}" generation request.
+
+IMPORTANT:
+ROMR uses exactly three separate generation requests:
+1. Initial.
+2. Near You.
+3. Additional.
+
+Generate ONLY the content belonging to the current request.
+Do not combine stages.
+Do not generate content for another stage.
 
 Use the supplied onboarding preferences.
 Support destinations worldwide.
@@ -819,101 +896,189 @@ TRAVEL SCOPE:
 Use real, recognizable destinations, venues, food experiences, and activities.
 Do not invent businesses, attractions, or venues.
 Do not invent precise addresses, opening hours, live availability, ratings, or current schedules.
+
 Keep descriptions concise and useful.
 Every place must match its category.
 Every place must have a specific imageQuery that describes the actual subject to photograph.
 
-IMPORTANT FIELD REQUIREMENTS:
+REQUIRED FIELDS FOR EVERY PLACE:
+
+- id: a unique identifier.
 - title: the actual name of the place, destination, dish, or activity.
+- category: the correct category.
 - location: the city and country, or the most specific known location.
 - description: a useful factual description.
 - why: why this recommendation is worth considering.
 - bestTime: a useful season, time of day, or visiting period.
-- highlights: an array containing at least one concise, factual highlight.
-- imageQuery: a specific image search phrase. Include the actual place or subject and its location where useful.
-- detail: one concise sentence. This field is optional if description is provided.
+- highlights: an array containing at least two concise factual highlights.
+- imageQuery: a specific image search phrase describing the actual place or subject.
+- detail: one concise sentence.
 
-Do not omit title, location, description, why, or bestTime.
-Do not return null for required fields.
-Do not return empty strings for required fields.
-Do not put the entire recommendation inside a single string.
+NEVER OMIT THESE REQUIRED FIELDS.
+NEVER RETURN NULL OR EMPTY STRINGS FOR REQUIRED FIELDS.
+NEVER RETURN PARTIAL OR ABBREVIATED PLACE OBJECTS.
+NEVER RETURN A PLACE OBJECT WITH ONLY A TITLE AND CATEGORY.
+NEVER USE A PLACE TITLE AS A SUBSTITUTE FOR ITS LOCATION OR DESCRIPTION.
+
+IMAGE QUERY REQUIREMENTS:
+- Use a specific search phrase.
+- Include the actual place, dish, attraction, or activity.
+- Include the city or country when it helps identify the correct subject.
+- Avoid generic phrases such as "beautiful travel destination" or "best restaurant".
+- Do not put image URLs in imageQuery.
+
+CATEGORY-SPECIFIC FIELDS:
 
 TRAVEL:
-bestTime is a season or abbreviated months.
-flightTime is an estimate from the supplied home city when possible.
-flightTimeLabel is "Est. Flight time".
-stay is a typical stay.
-stayLabel is "Typical Stay".
+- bestTime: a season or abbreviated months.
+- flightTime: an estimate from the supplied home city when possible.
+- flightTimeLabel: "Est. Flight time".
+- stay: a typical stay.
+- stayLabel: "Typical Stay".
 
 FOOD:
-bestTime is a useful dining time.
-flightTime is a general wait estimate or "Varies".
-flightTimeLabel is "Wait time".
-stay is approximate cost per person or "Varies".
-stayLabel is "Average cost".
+- bestTime: a useful dining time.
+- flightTime: a general wait estimate or "Varies".
+- flightTimeLabel: "Wait time".
+- stay: approximate cost per person or "Varies".
+- stayLabel: "Average cost".
 
 HANG OUT:
-bestTime is the best time to enjoy the activity.
-flightTime is recommended duration.
-flightTimeLabel is "Recommended duration".
-stay is approximate cost or "Varies".
-stayLabel is "Average cost".
+- bestTime: the best time to enjoy the activity.
+- flightTime: recommended duration.
+- flightTimeLabel: "Recommended duration".
+- stay: approximate cost or "Varies".
+- stayLabel: "Average cost".
 
 REQUESTED SECTIONS:
 ${sectionsPrompt}
 
 ${dailyPrompt}
 
+${dailyExample}
+
 ${nearYouPrompt}
 
-Return valid JSON only, using this structure:
+SECTION OBJECT REQUIREMENTS:
+
+Every section must contain:
+- id
+- title
+- category
+- places
+
+Every section must contain EXACTLY 3 complete place objects.
+
+Every place inside a section must contain all the required place fields listed above.
+Do not return a section with abbreviated places.
+Do not return an empty places array.
+Do not return fewer than 3 places.
+
+JSON OUTPUT FORMAT:
+
+Return one root JSON object with exactly these two properties:
+- dailyRecs
+- sections
+
+The following is the required structure for the initial request:
 
 {
-  "dailyRecs": [],
+  "dailyRecs": [
+    {
+      "id": "daily-travel-1",
+      "title": "Example destination",
+      "category": "Travel",
+      "location": "Kyoto, Japan",
+      "description": "A historic Japanese city known for its temples, traditional streets, gardens, and cultural landmarks.",
+      "why": "It offers a distinctive mix of traditional architecture, cultural experiences, and memorable neighbourhoods.",
+      "bestTime": "March-May and October-November",
+      "highlights": [
+        "Historic temples and shrines",
+        "Traditional streets and gardens"
+      ],
+      "imageQuery": "Kyoto Japan traditional streets temples",
+      "detail": "Explore Kyoto's historic streets, temples, gardens, and local food.",
+      "flightTime": "Varies by departure city",
+      "flightTimeLabel": "Est. Flight time",
+      "stay": "2-4 days",
+      "stayLabel": "Typical Stay",
+      "action": "Start Planning"
+    }
+  ],
   "sections": [
     {
-      "id": "exact section ID",
-      "title": "section title",
+      "id": "travel-newly-discovered",
+      "title": "Newly Discovered",
       "category": "Travel",
       "places": [
         {
-          "id": "unique-id",
-          "title": "Place name",
-          "detail": "One concise sentence",
+          "id": "section-travel-1",
+          "title": "Example place",
+          "detail": "A concise description of the place.",
           "category": "Travel",
           "location": "City, Country",
-          "description": "Useful description",
-          "why": "Why this fits",
-          "bestTime": "May-Oct",
-          "flightTime": "2-3 hrs",
+          "description": "A useful factual description.",
+          "why": "Why this place is worth visiting.",
+          "bestTime": "May-October",
+          "flightTime": "2-3 hours",
           "flightTimeLabel": "Est. Flight time",
           "stay": "2-3 days",
           "stayLabel": "Typical Stay",
-          "highlights": ["Highlight one", "Highlight two"],
-          "imageQuery": "Specific image search phrase"
+          "highlights": [
+            "First factual highlight",
+            "Second factual highlight"
+          ],
+          "imageQuery": "Specific place and location image search phrase"
         }
       ]
     }
   ]
 }
 
+The example above illustrates the object structure only.
+Do not return just one Daily Rec or one section place.
+Follow the exact counts specified below.
+
 STRICT OUTPUT REQUIREMENTS:
-- The root JSON object MUST contain a property named "dailyRecs".
-- The root JSON object MUST contain a property named "sections".
+
+ROOT:
+- The root JSON object MUST contain "dailyRecs".
+- The root JSON object MUST contain "sections".
 - Never wrap the response inside "data", "feed", or another object.
-- Never rename "dailyRecs" to another property.
-- Return every requested section ID exactly once.
-- Each requested section MUST contain EXACTLY 3 valid places.
-- Do not return fewer places.
-- Do not duplicate places within a section.
-- Do not add unrelated sections.
-- Do not omit required fields.
-- Every place must have at least one highlight.
-- For initial, dailyRecs MUST contain exactly 15 recommendations in the requested category order.
-- For nearYou and additional, dailyRecs MUST be an empty array.
+- Never rename "dailyRecs" or "sections".
+
+INITIAL:
+- dailyRecs MUST contain EXACTLY 15 complete recommendation objects.
+- The first 5 must be Travel.
+- The next 5 must be Food.
+- The final 5 must be Hang Out.
+- Every Daily Rec must have action "Start Planning".
+- sections MUST contain EXACTLY the 3 requested initial sections.
+- Each section MUST contain EXACTLY 3 complete places.
+
+NEAR YOU:
+- dailyRecs MUST be an empty array.
+- sections MUST contain EXACTLY the 3 requested Near You sections.
+- Each section MUST contain EXACTLY 3 complete places.
+- Every recommendation must genuinely match the supplied home location.
+
+ADDITIONAL:
+- dailyRecs MUST be an empty array.
+- sections MUST contain EXACTLY the 3 requested additional sections.
+- Each section MUST contain EXACTLY 3 complete places.
 - Do not generate Dev Picks. The backend appends those separately.
-- For Food and Hang Out, use their respective fact labels rather than travel labels.
-- Return JSON only. No markdown fences or explanations.
+
+ALL STAGES:
+- Return every requested section ID exactly once.
+- Do not return unrelated sections.
+- Do not duplicate places within a section.
+- Do not rename section IDs.
+- Do not omit required fields.
+- Every place must have at least two highlights.
+- Do not return incomplete objects to save output tokens.
+- Return valid JSON only.
+- No Markdown fences.
+- No explanations outside the JSON.
 `;
 }
 
@@ -954,11 +1119,6 @@ function parseFeed(
     );
   }
 
-  /*
-   * DIAGNOSTIC LOGGING:
-   * This identifies the exact structure Groq returned.
-   */
-
   console.log('[Explore] Parsed Groq response structure:', {
     stage,
     rootKeys: Object.keys(parsed),
@@ -976,10 +1136,6 @@ function parseFeed(
       : 0,
   });
 
-  console.log('[Explore] Parsed Groq dailyRecs:', parsed.dailyRecs);
-
-  console.log('[Explore] Parsed Groq sections:', parsed.sections);
-
   const rawDaily = Array.isArray(parsed.dailyRecs)
     ? parsed.dailyRecs
     : [];
@@ -987,6 +1143,18 @@ function parseFeed(
   const rawSections = Array.isArray(parsed.sections)
     ? parsed.sections
     : [];
+
+  if (!Object.prototype.hasOwnProperty.call(parsed, 'dailyRecs')) {
+    throw new Error(
+      'The AI response is missing the required "dailyRecs" property.',
+    );
+  }
+
+  if (!Object.prototype.hasOwnProperty.call(parsed, 'sections')) {
+    throw new Error(
+      'The AI response is missing the required "sections" property.',
+    );
+  }
 
   const dailyRecs: ExplorePlace[] = [];
 
@@ -996,16 +1164,13 @@ function parseFeed(
         expected: 15,
         received: rawDaily.length,
         rootKeys: Object.keys(parsed),
-        dailyRecsPresent: Object.prototype.hasOwnProperty.call(
-          parsed,
-          'dailyRecs',
-        ),
+        dailyRecsPresent: true,
         dailyRecsValue: parsed.dailyRecs,
         responsePreview: cleaned.slice(0, 20000),
       });
 
       throw new Error(
-        `Daily Recs generation was incomplete. Expected 15 recommendations but received ${rawDaily.length}. Groq root keys: ${Object.keys(parsed).join(', ') || 'none'}. Check the Vercel logs for the raw Groq response.`,
+        `Daily Recs generation was incomplete. Expected 15 recommendations but received ${rawDaily.length}. Check the Vercel logs for the raw Groq response.`,
       );
     }
 
@@ -1029,7 +1194,7 @@ function parseFeed(
       );
 
       if (!place) {
-        console.error('[Explore] Invalid Daily Rec', {
+        console.error('[Explore] Invalid Daily Rec:', {
           category,
           position: index + 1,
           validationError:
@@ -1072,6 +1237,16 @@ function parseFeed(
     );
 
     if (matchingSections.length !== 1) {
+      console.error('[Explore] Section count mismatch:', {
+        stage,
+        sectionId: id,
+        sectionTitle: definition.title,
+        matches: matchingSections.length,
+        receivedSectionIds: rawSections
+          .filter(isRecord)
+          .map((section) => section.id),
+      });
+
       throw new Error(
         `The AI did not return exactly one "${definition.title}" section (${id}).`,
       );
@@ -1084,6 +1259,12 @@ function parseFeed(
       !Array.isArray(rawSection.places) ||
       rawSection.places.length !== 3
     ) {
+      console.error('[Explore] Invalid section structure:', {
+        sectionId: id,
+        sectionTitle: definition.title,
+        rawSection,
+      });
+
       throw new Error(
         `The "${definition.title}" section must contain exactly 3 places.`,
       );
@@ -1108,7 +1289,7 @@ function parseFeed(
       );
 
       if (!place) {
-        console.error('[Explore] Invalid section place', {
+        console.error('[Explore] Invalid section place:', {
           sectionId: id,
           sectionTitle: definition.title,
           category: definition.category,
@@ -1137,6 +1318,15 @@ function parseFeed(
   }
 
   if (rawSections.length !== expectedIds.length) {
+    console.error('[Explore] Unexpected section count:', {
+      stage,
+      expected: expectedIds.length,
+      received: rawSections.length,
+      receivedIds: rawSections
+        .filter(isRecord)
+        .map((section) => section.id),
+    });
+
     throw new Error(
       `The ${stage} stage returned unexpected or missing sections. Expected ${expectedIds.length}, received ${rawSections.length}.`,
     );
@@ -1504,6 +1694,18 @@ async function requestGroqFeed(
 ): Promise<ExploreFeed> {
   const stage = preferences.stage;
 
+  /*
+   * IMPORTANT:
+   * This function makes ONE Groq request for the supplied stage.
+   *
+   * The app has three separate requests:
+   * 1. initial
+   * 2. nearYou
+   * 3. additional
+   *
+   * Do not split the initial stage into multiple Groq requests.
+   */
+
   const response = await fetch(GROQ_API_URL, {
     method: 'POST',
     headers: {
@@ -1527,7 +1729,12 @@ async function requestGroqFeed(
               homeCity: preferences.homeCity,
               homeCountry: preferences.homeCountry,
             },
-            instruction: `Generate only the ${stage} batch. Follow every required section and recommendation count. Return valid JSON. For the initial stage, the dailyRecs array must contain exactly 15 complete recommendation objects.`,
+            instruction:
+              stage === 'initial'
+                ? 'Generate the complete INITIAL Explore batch in this single request. Return exactly 15 fully populated Daily Rec objects in the required category order, plus all three initial sections with exactly three fully populated places each. Do not abbreviate objects or omit required fields.'
+                : stage === 'nearYou'
+                  ? 'Generate the complete NEAR YOU Explore batch in this single request. Return the three requested Near You sections, each containing exactly three fully populated places. Return an empty dailyRecs array.'
+                  : 'Generate the complete ADDITIONAL Explore batch in this single request. Return the three requested additional sections, each containing exactly three fully populated places. Return an empty dailyRecs array. Do not generate Dev Picks because the backend adds them separately.',
           }),
         },
       ],
@@ -1537,7 +1744,7 @@ async function requestGroqFeed(
       include_reasoning: false,
       reasoning_effort: 'low',
       max_completion_tokens:
-        stage === 'initial' ? 16000 : 8000,
+        stage === 'initial' ? 24000 : 10000,
       temperature: 0.4,
     }),
   });
@@ -1560,7 +1767,11 @@ async function requestGroqFeed(
   }
 
   if (!response.ok) {
-    console.error('[Explore] Groq API error:', result);
+    console.error('[Explore] Groq API error:', {
+      stage,
+      status: response.status,
+      result,
+    });
 
     throw new Error(
       result.error?.message ??
@@ -1594,24 +1805,22 @@ async function requestGroqFeed(
     console.error('[Explore] Groq hit its output token limit:', {
       stage,
       contentLength: content.length,
-      contentPreview: content.slice(0, 12000),
+      contentPreview: content.slice(0, 20000),
     });
 
     throw new Error(
-      'Groq reached its output token limit before completing this batch.',
+      'Groq reached its output token limit before completing this batch. Increase the output token allowance or reduce the amount of generated content.',
     );
   }
 
   /*
-   * IMPORTANT DIAGNOSTICS:
-   *
-   * These logs let us inspect the actual response from Groq
-   * before parseFeed validates it.
+   * DIAGNOSTICS:
+   * Inspect the actual Groq response before parsing and validation.
    */
 
   console.log(
     '[Explore] RAW GROQ CONTENT:',
-    content.slice(0, 20000),
+    content.slice(0, 30000),
   );
 
   try {
@@ -1646,6 +1855,7 @@ async function requestGroqFeed(
       });
 
       console.log('[Explore] GROQ SECTIONS DIAGNOSTIC:', {
+        stage,
         sectionsExists: Object.prototype.hasOwnProperty.call(
           parsedContent,
           'sections',
@@ -1658,7 +1868,32 @@ async function requestGroqFeed(
         )
           ? parsedContent.sections.length
           : null,
+        sectionIds: Array.isArray(parsedContent.sections)
+          ? parsedContent.sections
+              .filter(isRecord)
+              .map((section) => section.id)
+          : [],
       });
+
+      if (Array.isArray(parsedContent.dailyRecs)) {
+        parsedContent.dailyRecs.forEach(
+          (recommendation, index) => {
+            const validationError =
+              getPlaceValidationError(recommendation);
+
+            if (validationError) {
+              console.error(
+                '[Explore] GROQ DAILY REC FIELD ERROR:',
+                {
+                  position: index + 1,
+                  validationError,
+                  recommendation,
+                },
+              );
+            }
+          },
+        );
+      }
     } else {
       console.error(
         '[Explore] Groq JSON root was not an object:',
@@ -1673,7 +1908,7 @@ async function requestGroqFeed(
 
     console.error(
       '[Explore] Unparsed Groq content:',
-      content.slice(0, 20000),
+      content.slice(0, 30000),
     );
   }
 
@@ -1734,11 +1969,18 @@ export default async function handler(
       stage: preferences.stage,
       homeCity: preferences.homeCity,
       homeCountry: preferences.homeCountry,
+      destinations: preferences.destinations,
+      travelScope: preferences.travelScope,
+      travellerTypes: preferences.travellerTypes,
     });
 
     /*
      * STEP 1:
-     * Generate the requested stage using Groq.
+     * Make ONE Groq request for the requested stage.
+     *
+     * initial   = Daily Recs + initial sections
+     * nearYou   = Near You sections
+     * additional = additional sections + backend Dev Picks
      */
 
     const feed = await requestGroqFeed(
