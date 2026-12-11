@@ -8,6 +8,7 @@ const MODEL = 'openai/gpt-oss-120b';
 const CATEGORIES = ['Travel', 'Food', 'Hang Out'] as const;
 
 type Category = (typeof CATEGORIES)[number];
+type Stage = 'initial' | 'additional';
 
 type ExploreRequest = {
   destinations: string[];
@@ -15,6 +16,7 @@ type ExploreRequest = {
   travellerTypes: string[];
   homeCity: string | null;
   homeCountry: string | null;
+  stage: Stage;
 };
 
 type ExplorePlace = {
@@ -50,6 +52,106 @@ type ExploreFeed = {
   dailyRecs: ExplorePlace[];
   sections: ExploreSection[];
 };
+
+type SectionDefinition = {
+  id: string;
+  category: Category;
+  title: string;
+  subtitle: string;
+  refine: boolean;
+};
+
+const SECTION_DEFINITIONS: SectionDefinition[] = [
+  {
+    id: 'travel-newly-discovered',
+    category: 'Travel',
+    title: 'Newly Discovered',
+    subtitle: 'Discover somewhere unexpected.',
+    refine: true,
+  },
+  {
+    id: 'travel-near-you',
+    category: 'Travel',
+    title: 'Near You',
+    subtitle: 'Places and experiences worth exploring nearby.',
+    refine: false,
+  },
+  {
+    id: 'travel-memorable-getaways',
+    category: 'Travel',
+    title: 'Memorable Getaways',
+    subtitle: 'Adventures you simply cannot miss.',
+    refine: false,
+  },
+  {
+    id: 'food-just-opened',
+    category: 'Food',
+    title: 'Just Opened',
+    subtitle: 'Discover somewhere new to eat.',
+    refine: true,
+  },
+  {
+    id: 'food-near-you',
+    category: 'Food',
+    title: 'Near You',
+    subtitle: 'Food and drink worth discovering nearby.',
+    refine: false,
+  },
+  {
+    id: 'food-unforgettable-meals',
+    category: 'Food',
+    title: 'Unforgettable Meals',
+    subtitle: 'Dining experiences worth remembering.',
+    refine: false,
+  },
+  {
+    id: 'hangout-just-opened',
+    category: 'Hang Out',
+    title: 'Just Opened',
+    subtitle: 'Find a new place to spend your time.',
+    refine: true,
+  },
+  {
+    id: 'hangout-near-you',
+    category: 'Hang Out',
+    title: 'Near You',
+    subtitle: 'Things to do around your area.',
+    refine: false,
+  },
+  {
+    id: 'hangout-relaxing-spaces',
+    category: 'Hang Out',
+    title: 'Relaxing Spaces',
+    subtitle: 'Places to slow down and unwind.',
+    refine: false,
+  },
+];
+
+const INITIAL_SECTION_IDS = [
+  'travel-newly-discovered',
+  'food-just-opened',
+  'hangout-just-opened',
+];
+
+const ADDITIONAL_SECTION_IDS = [
+  'travel-near-you',
+  'travel-memorable-getaways',
+  'food-near-you',
+  'food-unforgettable-meals',
+  'hangout-near-you',
+  'hangout-relaxing-spaces',
+];
+
+const allowedScopes = ['Local', 'Domestic', 'International'];
+
+const allowedTravellerTypes = [
+  'Frequent Traveler',
+  'Local Discovery Demon',
+  'Sight Seer',
+  'Experience Seeker',
+  'Food Lover',
+  'Entertainment Driven',
+];
 
 type UnsplashPhoto = {
   urls?: {
@@ -90,127 +192,8 @@ type GroqResponse = {
   };
 };
 
-const SYSTEM_PROMPT = `
-You are ROMR, a worldwide travel and local-discovery recommendation engine.
-
-Generate a personalized Explore feed using the traveller's onboarding preferences.
-
-PERSONALIZATION RULES:
-- Support every country and region worldwide.
-- Never assume the traveller wants Japan, Korea, or any default destination.
-- Treat selected destinations as interests, not the only places you can recommend.
-- Local: prioritize places near the supplied home city.
-- Domestic: prioritize destinations within the supplied home country.
-- International: prioritize destinations outside the home country.
-- If multiple scopes are selected, include a sensible mix.
-- Use traveller types to shape recommendations.
-- Food Lover influences food recommendations.
-- Sight Seer influences landmarks, nature, architecture, and viewpoints.
-- Experience Seeker influences activities and distinctive experiences.
-- Entertainment Driven influences music, performances, festivals, and nightlife.
-- Local Discovery Demon influences independent places and less obvious discoveries.
-- Frequent Traveler influences variety and trip-planning destinations.
-- Do not invent precise addresses, opening hours, live availability, or current event schedules.
-- Do not include ratings, rankings, popularity scores, or unsupported claims.
-- Keep titles short and descriptions concise.
-- Avoid repeating destinations or experiences.
-- imageQuery must describe a real, recognizable place or the type of scene to search for.
-- Make imageQuery specific enough to find a relevant photograph on Unsplash.
-- Do not put photographer names, URLs, or image URLs in imageQuery.
-
-CATEGORY REQUIREMENTS:
-- Use only Travel, Food, and Hang Out.
-- Generate content for ALL THREE categories.
-- Do not leave any category empty.
-- Travel includes destinations, landmarks, nature, and sightseeing.
-- Food includes restaurants, cafes, bakeries, markets, and local food experiences.
-- Hang Out includes activities, entertainment, shopping areas, nightlife, and social experiences.
-
-OUTPUT REQUIREMENTS:
-- Return valid JSON only.
-- Do not use Markdown fences.
-- Do not include explanations before or after the JSON.
-- Do not omit any required fields.
-- Keep all descriptions concise to avoid unnecessarily large output.
-
-Use this exact structure:
-
-{
-  "dailyRecs": [
-    {
-      "id": "unique-id",
-      "title": "Short recommendation title",
-      "detail": "One concise sentence.",
-      "action": "Start Planning",
-      "category": "Travel",
-      "location": "City, Country",
-      "description": "Short useful description.",
-      "why": "Why this matches the traveller.",
-      "bestTime": "General recommended season or period.",
-      "flightTime": "",
-      "stay": "",
-      "highlights": ["Highlight one", "Highlight two"],
-      "imageQuery": "Specific Unsplash search phrase"
-    }
-  ],
-  "sections": [
-    {
-      "id": "unique-section-id",
-      "title": "A creative, relevant section title",
-      "subtitle": "A short section description.",
-      "category": "Travel",
-      "refine": true,
-      "places": [
-        {
-          "id": "unique-place-id",
-          "title": "Place name",
-          "detail": "One concise sentence.",
-          "category": "Travel",
-          "location": "City, Country",
-          "description": "Short useful description.",
-          "why": "Why this matches the traveller.",
-          "bestTime": "General recommended period.",
-          "highlights": ["Highlight one", "Highlight two"],
-          "imageQuery": "Specific Unsplash search phrase"
-        }
-      ]
-    }
-  ]
-}
-
-EXACT CONTENT QUANTITIES:
-- Return exactly 15 dailyRecs: 5 Travel, 5 Food, and 5 Hang Out.
-- Return exactly 6 sections: 2 Travel, 2 Food, and 2 Hang Out.
-- Return exactly 3 places in every section.
-- Every place in a section must have the same category as its parent section.
-- Set refine to true for one section in each category and false for the other.
-- Generate natural, distinctive section titles.
-- Do not use the same section titles every time.
-- Do not repeat the same place in dailyRecs and sections excessively.
-- Keep descriptions and subtitles brief.
-- Use a varied mixture of well-known destinations and less-obvious discoveries.
-- Do not claim that a place is currently open or that an event is currently happening.
-
-IMPORTANT:
-The required output contains 33 places in total.
-Complete every array before finishing the response.
-`;
-
-const allowedScopes = ['Local', 'Domestic', 'International'];
-
-const allowedTravellerTypes = [
-  'Frequent Traveler',
-  'Local Discovery Demon',
-  'Sight Seer',
-  'Experience Seeker',
-  'Food Lover',
-  'Entertainment Driven',
-];
-
 function normalizeList(value: unknown): string[] {
-  if (typeof value === 'string') {
-    return [value];
-  }
+  if (typeof value === 'string') return [value];
 
   if (Array.isArray(value)) {
     return value.filter(
@@ -228,9 +211,7 @@ function normalizeDestinations(value: unknown): string[] {
 
   return value
     .map((item) => {
-      if (typeof item === 'string') {
-        return item.trim();
-      }
+      if (typeof item === 'string') return item.trim();
 
       if (item && typeof item === 'object') {
         const destination = item as Record<string, unknown>;
@@ -292,20 +273,25 @@ function validateRequest(value: unknown): ExploreRequest {
     throw new Error('Invalid home location.');
   }
 
+  const stage: Stage =
+    input.stage === 'additional' ? 'additional' : 'initial';
+
+  if (
+    input.stage !== undefined &&
+    input.stage !== 'initial' &&
+    input.stage !== 'additional'
+  ) {
+    throw new Error('Invalid generation stage.');
+  }
+
   return {
     destinations,
     travelScope,
     travellerTypes,
     homeCity: homeCity || null,
     homeCountry: homeCountry || null,
+    stage,
   };
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.every((item) => typeof item === 'string')
-  );
 }
 
 function isRecord(
@@ -318,13 +304,18 @@ function isRecord(
   );
 }
 
+function isStringArray(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((item) => typeof item === 'string')
+  );
+}
+
 function validatePlace(
   place: unknown,
   category: Category,
 ): place is ExplorePlace {
-  if (!isRecord(place)) {
-    return false;
-  }
+  if (!isRecord(place)) return false;
 
   return (
     typeof place.id === 'string' &&
@@ -338,41 +329,138 @@ function validatePlace(
     typeof place.why === 'string' &&
     typeof place.bestTime === 'string' &&
     isStringArray(place.highlights) &&
-    (place.imageQuery === undefined ||
-      typeof place.imageQuery === 'string')
+    (
+      place.imageQuery === undefined ||
+      typeof place.imageQuery === 'string'
+    )
   );
 }
 
-function normalizeDailyRecs(
-  items: unknown[],
-): ExplorePlace[] {
-  const normalized: ExplorePlace[] = [];
+function getSystemPrompt(stage: Stage): string {
+  const definitions =
+    stage === 'initial'
+      ? SECTION_DEFINITIONS.filter((section) =>
+          INITIAL_SECTION_IDS.includes(section.id),
+        )
+      : SECTION_DEFINITIONS.filter((section) =>
+          ADDITIONAL_SECTION_IDS.includes(section.id),
+        );
 
-  for (const category of CATEGORIES) {
-    const categoryRecs = items.filter(
-      (item) => isRecord(item) && item.category === category,
-    );
+  const sectionInstructions = definitions
+    .map(
+      (section) => `
+- ID: "${section.id}"
+  Category: "${section.category}"
+  Fixed title: "${section.title}"
+  Generate exactly 3 places for this section.`,
+    )
+    .join('\n');
 
-    const validRecs = categoryRecs.filter(
-      (item) => validatePlace(item, category),
-    );
+  const dailyRecInstruction =
+    stage === 'initial'
+      ? `
+DAILY RECOMMENDATIONS:
+- Return exactly 15 dailyRecs.
+- Return exactly 5 Travel, 5 Food, and 5 Hang Out recommendations.
+- Each recommendation must have action: "Start Planning".
+`
+      : `
+DAILY RECOMMENDATIONS:
+- Return an empty dailyRecs array.
+- Do not regenerate the Daily Recommendations from the initial request.
+`;
 
-    if (validRecs.length < 5) {
-      throw new Error(
-        `The AI returned fewer than 5 valid ${category} recommendations.`,
-      );
-    }
+  return `
+You are ROMR, a worldwide travel and local-discovery recommendation engine.
 
-    // Keep exactly five valid recommendations per category.
-    normalized.push(
-      ...(validRecs.slice(0, 5) as ExplorePlace[]),
-    );
-  }
+Generate personalized recommendations using the traveller's onboarding preferences.
 
-  return normalized;
+PERSONALIZATION:
+- Support every country and region worldwide.
+- Never assume the traveller wants Japan, Korea, or any default destination.
+- Treat selected destinations as interests, not the only places to recommend.
+- Local: prioritize places near the supplied home city.
+- Domestic: prioritize destinations within the supplied home country.
+- International: prioritize destinations outside the home country.
+- If multiple scopes are selected, include a sensible mix.
+- Use traveller types to shape recommendations.
+- Food Lover influences food recommendations.
+- Sight Seer influences landmarks, nature, architecture, and viewpoints.
+- Experience Seeker influences activities and distinctive experiences.
+- Entertainment Driven influences music, performances, festivals, and nightlife.
+- Local Discovery Demon influences independent places and less obvious discoveries.
+- Frequent Traveler influences variety and trip-planning destinations.
+- Do not invent precise addresses, opening hours, live availability, or current event schedules.
+- Do not include ratings, rankings, popularity scores, or unsupported claims.
+- Keep titles short and descriptions concise.
+- Avoid repeating destinations or experiences.
+- imageQuery must describe a real, recognizable place or a relevant photographic scene.
+- Make imageQuery specific enough to find a relevant Unsplash photograph.
+- Never include photographer names, URLs, or image URLs in imageQuery.
+
+CATEGORY RULES:
+- Use only Travel, Food, and Hang Out.
+- Travel includes destinations, landmarks, nature, and sightseeing.
+- Food includes restaurants, cafes, bakeries, markets, and local food experiences.
+- Hang Out includes activities, entertainment, shopping areas, nightlife, and social experiences.
+- Every place must use the category specified for its section.
+- Never create a new category or section ID.
+
+FIXED SECTION DESTINATIONS:
+${sectionInstructions}
+
+${dailyRecInstruction}
+
+OUTPUT:
+- Return valid JSON only.
+- Do not use Markdown fences.
+- Do not include explanations before or after the JSON.
+- Return a "sections" array containing exactly the IDs listed above.
+- Every section must contain exactly 3 places.
+- Do not invent section titles. The backend supplies the permanent titles.
+- Every place must include all required fields.
+- Keep descriptions concise.
+
+PLACE STRUCTURE:
+{
+  "id": "unique-place-id",
+  "title": "Place name",
+  "detail": "One concise sentence.",
+  "category": "Travel",
+  "location": "City, Country",
+  "description": "Short useful description.",
+  "why": "Why this matches the traveller.",
+  "bestTime": "General recommended season or period.",
+  "highlights": ["Highlight one", "Highlight two"],
+  "imageQuery": "Specific Unsplash search phrase"
 }
 
-function parseFeed(content: string): ExploreFeed {
+DAILY RECOMMENDATION STRUCTURE:
+{
+  "id": "unique-place-id",
+  "title": "Short recommendation title",
+  "detail": "One concise sentence.",
+  "action": "Start Planning",
+  "category": "Travel",
+  "location": "City, Country",
+  "description": "Short useful description.",
+  "why": "Why this matches the traveller.",
+  "bestTime": "General recommended season or period.",
+  "flightTime": "",
+  "stay": "",
+  "highlights": ["Highlight one", "Highlight two"],
+  "imageQuery": "Specific Unsplash search phrase"
+}
+
+FINAL CHECK:
+- Return every requested section ID exactly once.
+- Return exactly 3 places in every section.
+- Do not repeat the same place unnecessarily.
+- Do not claim that a place is currently open or that an event is currently happening.
+`;
+}
+
+function parseFeed(content: string, stage: Stage): ExploreFeed {
   const cleaned = content
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/, '')
@@ -391,86 +479,121 @@ function parseFeed(content: string): ExploreFeed {
     throw new Error('The AI returned an invalid Explore feed.');
   }
 
-  const rawDailyRecs = parsed.dailyRecs;
-  const rawSections = parsed.sections;
-
   if (
-    !Array.isArray(rawDailyRecs) ||
-    !Array.isArray(rawSections)
+    !Array.isArray(parsed.dailyRecs) ||
+    !Array.isArray(parsed.sections)
   ) {
     throw new Error('The AI returned an invalid Explore feed.');
   }
 
-  const dailyRecs: unknown[] = rawDailyRecs;
-  const sections: unknown[] = rawSections;
+  const expectedIds =
+    stage === 'initial'
+      ? INITIAL_SECTION_IDS
+      : ADDITIONAL_SECTION_IDS;
 
-  // Normalize extra recommendations instead of rejecting the feed.
-  const normalizedDailyRecs = normalizeDailyRecs(dailyRecs);
+  const expectedDailyCount = stage === 'initial' ? 15 : 0;
 
-  if (sections.length !== 6) {
-    console.error('Invalid Explore section count:', sections.length);
+  const rawDailyRecs = parsed.dailyRecs as unknown[];
+  const rawSections = parsed.sections as unknown[];
 
+  if (rawDailyRecs.length !== expectedDailyCount) {
     throw new Error(
-      `Incomplete Explore content: received ${normalizedDailyRecs.length}/15 recommendations and ${sections.length}/6 sections.`,
+      `The AI returned ${rawDailyRecs.length} daily recommendations; expected ${expectedDailyCount}.`,
     );
   }
 
-  for (const category of CATEGORIES) {
-    const categorySections = sections.filter(
-      (section) =>
-        isRecord(section) && section.category === category,
+  const dailyRecs: ExplorePlace[] = [];
+
+  if (stage === 'initial') {
+    for (const category of CATEGORIES) {
+      const matching = rawDailyRecs.filter(
+        (item) => isRecord(item) && item.category === category,
+      );
+
+      const valid = matching.filter((item) =>
+        validatePlace(item, category),
+      );
+
+      if (valid.length !== 5) {
+        throw new Error(
+          `The AI returned invalid or incomplete ${category} daily recommendations.`,
+        );
+      }
+
+      dailyRecs.push(
+        ...(valid as ExplorePlace[]).map((place) => ({
+          ...place,
+          action:
+            typeof place.action === 'string'
+              ? place.action
+              : 'Start Planning',
+        })),
+      );
+    }
+  }
+
+  if (rawSections.length !== expectedIds.length) {
+    throw new Error(
+      `The AI returned ${rawSections.length} sections; expected ${expectedIds.length}.`,
+    );
+  }
+
+  const sections: ExploreSection[] = [];
+
+  for (const id of expectedIds) {
+    const definition = SECTION_DEFINITIONS.find(
+      (section) => section.id === id,
     );
 
-    if (categorySections.length !== 2) {
+    if (!definition) {
+      throw new Error(`Unknown internal section ID: ${id}.`);
+    }
+
+    const rawSection = rawSections.find(
+      (section) => isRecord(section) && section.id === id,
+    );
+
+    if (!isRecord(rawSection)) {
       throw new Error(
-        `The AI returned incomplete ${category} sections.`,
+        `The AI did not return the required section "${id}".`,
       );
     }
 
-    let refineCount = 0;
-
-    for (const section of categorySections) {
-      if (!isRecord(section)) {
-        throw new Error(
-          `Invalid generated section for ${category}.`,
-        );
-      }
-
-      const item = section;
-
-      if (
-        typeof item.id !== 'string' ||
-        item.id.trim().length === 0 ||
-        typeof item.title !== 'string' ||
-        item.title.trim().length === 0 ||
-        typeof item.subtitle !== 'string' ||
-        typeof item.refine !== 'boolean' ||
-        !Array.isArray(item.places) ||
-        item.places.length !== 3 ||
-        !item.places.every((place) =>
-          validatePlace(place, category),
-        )
-      ) {
-        throw new Error(
-          `Invalid generated section for ${category}.`,
-        );
-      }
-
-      if (item.refine) {
-        refineCount += 1;
-      }
-    }
-
-    if (refineCount !== 1) {
+    if (
+      rawSection.category !== definition.category ||
+      !Array.isArray(rawSection.places) ||
+      rawSection.places.length !== 3
+    ) {
       throw new Error(
-        `Each ${category} category must have exactly one Refine section.`,
+        `The AI returned invalid content for "${definition.title}".`,
       );
     }
+
+    const places = rawSection.places;
+
+    if (
+      !places.every((place) =>
+        validatePlace(place, definition.category),
+      )
+    ) {
+      throw new Error(
+        `The AI returned invalid places for "${definition.title}".`,
+      );
+    }
+
+    sections.push({
+      id: definition.id,
+      title: definition.title,
+      subtitle: definition.subtitle,
+      category: definition.category,
+      refine: definition.refine,
+      places: places as ExplorePlace[],
+    });
   }
 
   return {
-    dailyRecs: normalizedDailyRecs,
-    sections: sections as ExploreSection[],
+    dailyRecs,
+    sections,
   };
 }
 
@@ -487,10 +610,8 @@ function addUnsplashAttributionParams(value: string): string {
   }
 }
 
-async function getUnsplashImage(
-  imageQuery: string,
-  title: string,
-  location: string,
+async function searchUnsplash(
+  query: string,
 ): Promise<UnsplashImage | null> {
   const accessKey = process.env.UNSPLASH_ACCESS_KEY;
 
@@ -499,9 +620,6 @@ async function getUnsplashImage(
     return null;
   }
 
-  const query =
-    imageQuery.trim() || `${title} ${location}`.trim();
-
   const url = new URL(UNSPLASH_API_URL);
 
   url.searchParams.set('query', query);
@@ -509,45 +627,61 @@ async function getUnsplashImage(
   url.searchParams.set('orientation', 'landscape');
   url.searchParams.set('content_filter', 'high');
 
+  const response = await fetch(url.toString(), {
+    headers: {
+      Authorization: `Client-ID ${accessKey}`,
+      'Accept-Version': 'v1',
+    },
+  });
+
+  if (!response.ok) {
+    console.error(
+      'Unsplash search failed:',
+      response.status,
+      await response.text(),
+    );
+
+    return null;
+  }
+
+  const data = (await response.json()) as UnsplashSearchResult;
+  const photo = data.results?.[0];
+
+  if (!photo?.urls?.regular) return null;
+
+  return {
+    imageUrl: photo.urls.regular,
+    photographer: photo.user?.name ?? 'Unsplash photographer',
+    photographerUrl: addUnsplashAttributionParams(
+      photo.user?.links?.html ?? 'https://unsplash.com/',
+    ),
+    photoUrl: addUnsplashAttributionParams(
+      photo.links?.html ?? 'https://unsplash.com/',
+    ),
+  };
+}
+
+async function getUnsplashImage(
+  imageQuery: string,
+  title: string,
+  location: string,
+): Promise<UnsplashImage | null> {
+  const primaryQuery =
+    imageQuery.trim() || `${title}, ${location}`;
+
   try {
-    const response = await fetch(url.toString(), {
-      headers: {
-        Authorization: `Client-ID ${accessKey}`,
-        'Accept-Version': 'v1',
-      },
-    });
+    const primary = await searchUnsplash(primaryQuery);
 
-    if (!response.ok) {
-      console.error(
-        'Unsplash search failed:',
-        response.status,
-        await response.text(),
-      );
+    if (primary) return primary;
 
+    // If the AI's image query is too broad, try the actual place name.
+    const fallbackQuery = `${title}, ${location}`;
+
+    if (fallbackQuery.toLowerCase() === primaryQuery.toLowerCase()) {
       return null;
     }
 
-    const data = (await response.json()) as UnsplashSearchResult;
-    const photo = data.results?.[0];
-
-    if (!photo?.urls?.regular) {
-      return null;
-    }
-
-    const photographerUrl =
-      photo.user?.links?.html ?? 'https://unsplash.com/';
-
-    const photoUrl =
-      photo.links?.html ?? 'https://unsplash.com/';
-
-    return {
-      imageUrl: photo.urls.regular,
-      photographer:
-        photo.user?.name ?? 'Unsplash photographer',
-      photographerUrl:
-        addUnsplashAttributionParams(photographerUrl),
-      photoUrl: addUnsplashAttributionParams(photoUrl),
-    };
+    return await searchUnsplash(fallbackQuery);
   } catch (error) {
     console.error('Unsplash request failed:', error);
     return null;
@@ -575,14 +709,17 @@ async function attachImages(feed: ExploreFeed): Promise<ExploreFeed> {
     }
   }
 
-  const imageResults = new Map<string, UnsplashImage | null>();
   const jobs = Array.from(uniquePlaces.entries());
+  const imageResults = new Map<string, UnsplashImage | null>();
 
   let nextJob = 0;
 
   const worker = async (): Promise<void> => {
-    while (nextJob < jobs.length) {
+    while (true) {
       const currentIndex = nextJob++;
+
+      if (currentIndex >= jobs.length) return;
+
       const [query, place] = jobs[currentIndex];
 
       const image = await getUnsplashImage(
@@ -595,7 +732,7 @@ async function attachImages(feed: ExploreFeed): Promise<ExploreFeed> {
     }
   };
 
-  const workerCount = Math.min(4, jobs.length);
+  const workerCount = Math.min(6, jobs.length);
 
   await Promise.all(
     Array.from({ length: workerCount }, () => worker()),
@@ -651,6 +788,7 @@ export default async function handler(
     }
 
     const preferences = validateRequest(req.body);
+    const stage = preferences.stage;
 
     const groqResponse = await fetch(GROQ_API_URL, {
       method: 'POST',
@@ -663,14 +801,22 @@ export default async function handler(
         messages: [
           {
             role: 'system',
-            content: SYSTEM_PROMPT,
+            content: getSystemPrompt(stage),
           },
           {
             role: 'user',
             content: JSON.stringify({
-              onboardingPreferences: preferences,
+              onboardingPreferences: {
+                destinations: preferences.destinations,
+                travelScope: preferences.travelScope,
+                travellerTypes: preferences.travellerTypes,
+                homeCity: preferences.homeCity,
+                homeCountry: preferences.homeCountry,
+              },
               instruction:
-                'Generate all 15 daily recommendations and all 6 sections with 3 places each. Follow the exact requested quantities. Return only valid JSON.',
+                stage === 'initial'
+                  ? 'Generate the initial Explore batch: 15 daily recommendations and exactly the three initial sections. Return only valid JSON.'
+                  : 'Generate only the six additional sections. Do not regenerate daily recommendations. Return only valid JSON.',
             }),
           },
         ],
@@ -679,7 +825,7 @@ export default async function handler(
         },
         include_reasoning: false,
         reasoning_effort: 'low',
-        max_completion_tokens: 16000,
+        max_completion_tokens: stage === 'initial' ? 12000 : 9000,
         temperature: 0.4,
       }),
     });
@@ -720,6 +866,7 @@ export default async function handler(
     const finishReason = choice?.finish_reason;
 
     console.log('Groq generation finished:', {
+      stage,
       finishReason,
       contentLength:
         typeof content === 'string' ? content.length : 0,
@@ -731,17 +878,18 @@ export default async function handler(
 
     if (finishReason === 'length') {
       throw new Error(
-        'Groq reached its output token limit before completing the Explore feed. Try again or reduce the amount of generated content.',
+        'Groq reached its output token limit before completing this Explore batch. Please try again.',
       );
     }
 
-    const feed = parseFeed(content);
+    const feed = parseFeed(content, stage);
 
-    // Unsplash is optional. Image failures do not invalidate the feed.
+    // Each batch gets its own images before it is returned to the app.
     await attachImages(feed);
 
     return res.status(200).json({
       feed,
+      stage,
       generatedAt: new Date().toISOString(),
     });
   } catch (error) {
