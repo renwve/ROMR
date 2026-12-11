@@ -1,7 +1,8 @@
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Image } from 'expo-image';
 import * as Location from 'expo-location';
 
 import { CategoryTabs } from '@/components/CategoryTabs';
@@ -20,6 +21,7 @@ import {
 } from '@/features/explore/content';
 
 import { ExploreFeed } from '@/features/explore/ExploreFeed';
+import { LoadingPreferences } from '@/features/explore/LoadingPreferences';
 import { Chat } from '@/features/new-plan/Chat';
 import { useNewPlan } from '@/features/new-plan/NewPlanContext';
 import { useOnboarding } from '@/features/onboarding/OnboardingContext';
@@ -35,6 +37,30 @@ import {
 } from '@/services/ai/explore';
 
 const PAGE_BUILD_STAGGER_MS = 300;
+
+// The Loading Preferences page waits this long at most for the first photos,
+// so a slow or stuck download can't keep it up forever.
+const PHOTO_WAIT_MAX_MS = 20000;
+
+/**
+ * Downloads the photos of the feed's first recommendations (Daily Recs and
+ * the opening sections) into the image cache, so they're ready to show the
+ * moment the Loading Preferences page fades. Resolves when they're all in, or
+ * after PHOTO_WAIT_MAX_MS.
+ */
+function prefetchFeedPhotos(feed: GeneratedExploreFeed): Promise<void> {
+  const urls = [
+    ...feed.dailyRecs,
+    ...feed.sections.flatMap((section) => section.places),
+  ]
+    .map((place) => place.imageUrl)
+    .filter((url): url is string => typeof url === 'string' && url.trim().length > 0);
+
+  return Promise.race([
+    Image.prefetch(urls, 'memory-disk').then(() => undefined, () => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, PHOTO_WAIT_MAX_MS)),
+  ]);
+}
 
 const EXPLORE_CACHE_KEY = '@romr_generated_explore_v16';
 
@@ -152,6 +178,12 @@ export default function ExploreScreen() {
 
   const [category, setCategory] = useState<Category>('Travel');
 
+  // Loading Preferences covers the feed until the first recommendations and
+  // their photos are in (`feedReady`), then fades and is removed.
+  const [loadingShown, setLoadingShown] = useState(true);
+  const [feedReady, setFeedReady] = useState(false);
+  const hideLoading = useCallback(() => setLoadingShown(false), []);
+
   const [enterFrom, setEnterFrom] = useState<
     'left' | 'right' | null
   >(null);
@@ -197,8 +229,17 @@ export default function ExploreScreen() {
   useEffect(() => {
     let cancelled = false;
 
+    // Fades Loading Preferences once this feed's first photos are downloaded.
+    const revealWhenPhotosReady = (feed: GeneratedExploreFeed) => {
+      prefetchFeedPhotos(feed).then(() => {
+        if (!cancelled) setFeedReady(true);
+      });
+    };
+
     const loadExplore = async () => {
       setGeneratedContent(mapGeneratedContent(EMPTY_FEED));
+      setLoadingShown(true);
+      setFeedReady(false);
 
       try {
         const preferences = JSON.parse(onboardingKey);
@@ -276,6 +317,7 @@ export default function ExploreScreen() {
               setGeneratedContent(
                 mapGeneratedContent(parsed),
               );
+              revealWhenPhotosReady(parsed);
 
               console.log(
                 'ROMR: loaded complete Explore feed from cache',
@@ -335,6 +377,8 @@ export default function ExploreScreen() {
         setGeneratedContent(
           mapGeneratedContent(combinedFeed),
         );
+        // Without waiting: Near You and the rest keep loading meanwhile.
+        revealWhenPhotosReady(initialFeed);
 
         console.log(
           'ROMR: initial batch generated and displayed',
@@ -485,6 +529,9 @@ export default function ExploreScreen() {
         );
 
         if (!cancelled) {
+          // Don't leave the loading page over the error.
+          setFeedReady(true);
+
           const message =
             error instanceof Error
               ? error.message
@@ -557,6 +604,10 @@ export default function ExploreScreen() {
                 />
               );
             })}
+
+            {loadingShown ? (
+              <LoadingPreferences ready={feedReady} onHidden={hideLoading} />
+            ) : null}
           </View>
         </View>
 

@@ -14,9 +14,6 @@ import { useCollections } from '@/features/saved/CollectionsContext';
 import { DeletableCollection } from '@/features/saved/DeletableCollection';
 import { EVERYTHING_ID, useSaves } from '@/features/saved/SavesContext';
 
-// The user's own collections show this count until they hold real saves.
-const PLACEHOLDER_COUNT = '+99';
-
 // A deleted collection fades away while the ones below slide up into its place.
 const LEAVE = FadeOut.duration(200);
 const CLOSE_UP = LinearTransition.duration(SLIDE.duration);
@@ -77,7 +74,12 @@ export default function SavedScreen() {
             <Animated.View key={collection.id} exiting={LEAVE} layout={CLOSE_UP}>
               <DeletableCollection
                 name={collection.name}
-                count={PLACEHOLDER_COUNT}
+                count={String(collection.saveIds.length)}
+                // Opens Figma "Saved - Open Collection" (not while a menu is open).
+                onPress={() => {
+                  if (!menu)
+                    router.push({ pathname: '/collection', params: { id: collection.id } });
+                }}
                 onDelete={() => removeCollection(collection.id)}
                 onHold={openMenu(collection.id)}
                 held={isHeld(collection.id)}

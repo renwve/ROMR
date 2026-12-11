@@ -4,6 +4,10 @@ import { ScalePressable } from '@/components/ScalePressable';
 import { colors, fonts } from '@/constants/theme';
 import type { Achievement, AchievementGroup } from './types';
 
+// Room for the icon, a one-line title and a two-line description, with 12pt
+// padding top and bottom.
+const BADGE_HEIGHT = 120;
+
 // Account's Achievements: a card per group (World, then each continent), two
 // badges a row. Earned badges are blue100 like "New Collection"'s tiles;
 // locked ones are white200, their icon faded and their title gray. In demo mode
@@ -33,8 +37,12 @@ export function AchievementGroups({
         style={styles.badgeTarget}
         contentStyle={[styles.badge, on ? styles.badgeOn : styles.badgeOff]}>
         <Text style={[styles.icon, !on && styles.iconOff]}>{achievement.icon}</Text>
-        <Text style={[styles.badgeTitle, !on && styles.badgeTitleOff]}>{achievement.title}</Text>
-        <Text style={styles.badgeDesc}>{achievement.desc}</Text>
+        <Text style={[styles.badgeTitle, !on && styles.badgeTitleOff]} numberOfLines={1}>
+          {achievement.title}
+        </Text>
+        <Text style={styles.badgeDesc} numberOfLines={2}>
+          {achievement.desc}
+        </Text>
       </ScalePressable>
     );
   };
@@ -92,8 +100,12 @@ const styles = StyleSheet.create({
     flexBasis: '40%',
     flexGrow: 1,
   },
+  // Every badge is the same height, whether its description takes one line or
+  // two, with its contents centred in it.
   badge: {
+    height: BADGE_HEIGHT,
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 2,
     padding: 12,
     borderRadius: 16,

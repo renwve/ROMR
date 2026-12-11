@@ -2,6 +2,7 @@ import { type ComponentProps, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
 import { WhiteButton } from '@/components/WhiteButton';
+import type { DailyRec } from '@/features/explore/content';
 import { useSaves } from '@/features/saved/SavesContext';
 import { useToast } from '@/features/toast/ToastContext';
 
@@ -10,14 +11,17 @@ import { useToast } from '@/features/toast/ToastContext';
 // Saving shows the "Plan Saved" toast.
 //
 // With a `saveId` (a Daily Rec's page id), the heart saves that rec into The
-// Everything Collection, so every heart for the same rec agrees. Without one it
-// only remembers its own state.
+// Everything Collection, so every heart for the same rec agrees; `place` is the
+// rec itself, which its collections show. Without an id it only remembers its
+// own state.
 export function SaveButton({
   saveId,
+  place,
   shadow,
   size = 44,
 }: {
   saveId?: string;
+  place?: DailyRec;
   shadow?: ComponentProps<typeof WhiteButton>['shadow'];
   // The square's side: 44 on cards, 56 on a Daily Rec page's bottom bar.
   size?: number;
@@ -33,7 +37,7 @@ export function SaveButton({
       accessibilityState={{ selected: saved }}
       onPress={() => {
         if (!saved) showPlanSaved(saveId);
-        if (saveId) toggleSave(saveId);
+        if (saveId) toggleSave(saveId, place);
         else setOwnSaved(!saved);
       }}
       shape="rounded"

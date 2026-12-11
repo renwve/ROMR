@@ -120,6 +120,14 @@ function RecCard({
         flightTime: rec.page?.flightTime,
         stay: rec.page?.stay,
       },
+      // The plan's trip card on the Planner uses the rec's photo.
+      rec.image ??
+        rec.page?.hero ??
+        (rec.context?.imageUrl
+          ? { uri: rec.context.imageUrl }
+          : rec.context?.photoUrl
+            ? { uri: rec.context.photoUrl }
+            : undefined),
     );
   };
 
@@ -168,15 +176,19 @@ function RecCard({
             contentFit="cover"
             transition={200}
           />
-        ) : (
-          <LinearGradient
-            colors={[
-              'rgba(0, 0, 0, 0)',
-              'rgba(0, 0, 0, 0.45)',
-            ]}
-            style={StyleSheet.absoluteFill}
-          />
-        )}
+        ) : null}
+
+        {/* Figma's darkening gradient, over the photo as well as the plain
+            colour: the fetched photos don't have it baked in, and without it
+            the white title is hard to read on bright ones. */}
+        <LinearGradient
+          colors={[
+            'rgba(0, 0, 0, 0)',
+            'rgba(0, 0, 0, 0.45)',
+          ]}
+          style={StyleSheet.absoluteFill}
+        />
+
 
         <Animated.View style={[styles.details, animated.details]}>
           <Pressable
@@ -199,7 +211,7 @@ function RecCard({
               onPress={openPlaceChat}
             />
 
-            <SaveButton saveId={saveId} />
+            <SaveButton saveId={saveId} place={rec} />
           </View>
         </Animated.View>
       </View>
@@ -247,7 +259,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 20,
     letterSpacing: -0.8,
-    color: colors.white200,
+    color: colors.white100,
   },
   actions: {
     flexDirection: 'row',

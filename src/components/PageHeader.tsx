@@ -34,7 +34,12 @@ function HeaderRow({
     <View style={styles.row}>
       {left}
       {typeof title === 'string' ? (
-        <Text style={[styles.title, strongTitle && styles.titleStrong]}>{title}</Text>
+        // Long titles (a plan's place name) are cut off rather than pushing the icons.
+        <Text
+          style={[styles.title, styles.titleText, strongTitle && styles.titleStrong]}
+          numberOfLines={1}>
+          {title}
+        </Text>
       ) : (
         title
       )}
@@ -59,8 +64,9 @@ export function HomeHeader() {
 }
 
 // Figma "New Plan": shown while the trip input is focused. X leaves New Plan.
+// A plan started from a recommendation is titled with the recommendation's name.
 export function NewPlanHeader() {
-  const { close } = useNewPlan();
+  const { close, currentPlan } = useNewPlan();
   return (
     <HeaderRow
       left={
@@ -72,7 +78,7 @@ export function NewPlanHeader() {
           <Image source={require('@/assets/icons/x.svg')} style={styles.icon} />
         </Pressable>
       }
-      title="New Plan"
+      title={currentPlan?.place.name ?? 'New Plan'}
       right={
         <Pressable accessibilityRole="button" accessibilityLabel="More options" hitSlop={10}>
           <Image source={require('@/assets/icons/dots-three.svg')} style={styles.icon} />
@@ -315,6 +321,10 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     letterSpacing: -0.8,
     color: colors.gray400,
+  },
+  titleText: {
+    flexShrink: 1,
+    marginHorizontal: 16,
   },
   titleStrong: {
     fontFamily: fonts.bold,

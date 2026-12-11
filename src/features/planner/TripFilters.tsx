@@ -39,10 +39,10 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     gap: 4,
-    // No bottom padding: the trips below start with that space inside their
-    // scroll area, so the first card's shadow has room and isn't cut off.
+    // Padded below too, so trips scrolled up under the filters disappear 16pt
+    // short of them rather than right at their edge.
     paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingVertical: 16,
   },
   target: {
     flex: 1,

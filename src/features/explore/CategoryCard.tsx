@@ -1,10 +1,10 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ScalePressable } from '@/components/ScalePressable';
 import { colors, fonts } from '@/constants/theme';
+import { saveIdFor, useSaves } from '@/features/saved/SavesContext';
 import { useToast } from '@/features/toast/ToastContext';
 
 import type { DailyRec } from './content';
@@ -12,8 +12,12 @@ import type { DailyRec } from './content';
 export const CATEGORY_CARD_WIDTH = 240;
 
 export function CategoryCard({ place }: { place: DailyRec }) {
-  const [saved, setSaved] = useState(false);
+  // Saved like a Daily Rec, so it shows up in The Everything Collection and
+  // its own collections.
+  const { isSaved, toggleSave } = useSaves();
   const { showPlanSaved } = useToast();
+  const saveId = saveIdFor(place);
+  const saved = isSaved(saveId);
 
   const imageSource =
     place.image ??
@@ -24,10 +28,7 @@ export function CategoryCard({ place }: { place: DailyRec }) {
         : null);
 
   const openPlace = () => {
-    const id =
-      place.context?.id ??
-      place.page?.id ??
-      place.title;
+    const id = place.context?.id ?? place.page?.id ?? place.title;
 
     router.push({
       pathname: '/daily-rec',
@@ -43,15 +44,9 @@ export function CategoryCard({ place }: { place: DailyRec }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`View ${place.title}`}
-        onPress={openPlace}
-      >
+        onPress={openPlace}>
         {imageSource ? (
-          <Image
-            source={imageSource}
-            style={styles.image}
-            contentFit="cover"
-            transition={200}
-          />
+          <Image source={imageSource} style={styles.image} contentFit="cover" transition={200} />
         ) : (
           <View style={styles.image} />
         )}
@@ -62,8 +57,7 @@ export function CategoryCard({ place }: { place: DailyRec }) {
           accessibilityRole="button"
           accessibilityLabel={`View ${place.title}`}
           onPress={openPlace}
-          style={styles.text}
-        >
+          style={styles.text}>
           <Text style={styles.title} numberOfLines={1}>
             {place.title}
           </Text>
@@ -73,24 +67,19 @@ export function CategoryCard({ place }: { place: DailyRec }) {
           </Text>
 
           {place.developer ? (
-            <Text style={styles.developer}>
-              Picked by {place.developer}
-            </Text>
+            <Text style={styles.developer}>Picked by {place.developer}</Text>
           ) : null}
         </Pressable>
 
         <ScalePressable
           accessibilityRole="button"
-          accessibilityLabel={
-            saved ? 'Remove saved place' : 'Save place'
-          }
+          accessibilityLabel={saved ? 'Remove saved place' : 'Save place'}
           accessibilityState={{ selected: saved }}
           hitSlop={12}
           onPress={() => {
-            if (!saved) showPlanSaved();
-            setSaved((current) => !current);
-          }}
-        >
+            if (!saved) showPlanSaved(saveId);
+            toggleSave(saveId, place);
+          }}>
           <Image
             source={
               saved

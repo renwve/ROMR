@@ -406,7 +406,7 @@ const startPlanning = () => {
     stay:
       context?.stay || page?.stay || '',
     highlights,
-  });
+  }, imageSource);
 
   router.back();
 };
@@ -679,6 +679,7 @@ const startPlanning = () => {
 
         <SaveButton
           saveId={placeId}
+          place={rec ?? undefined}
           shadow="mediumSoft"
           size={BAR_HEIGHT}
         />

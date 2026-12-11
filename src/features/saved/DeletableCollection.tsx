@@ -61,6 +61,7 @@ function buzz() {
 export function DeletableCollection({
   name,
   count,
+  onPress,
   onDelete,
   onHold,
   held,
@@ -68,6 +69,8 @@ export function DeletableCollection({
 }: {
   name: string;
   count: string;
+  // Passed on to the card: tapping it opens the collection.
+  onPress: ComponentProps<typeof CollectionCard>['onPress'];
   onDelete: () => void;
   // Passed on to the card: holding it opens its menu.
   onHold: ComponentProps<typeof CollectionCard>['onHold'];
@@ -145,7 +148,14 @@ export function DeletableCollection({
           if (event.nativeEvent.actionName === 'delete') onDelete();
         }}>
         <Animated.View style={cardStyle}>
-          <CollectionCard name={name} count={count} onHold={onHold} held={held} locked={locked} />
+          <CollectionCard
+            name={name}
+            count={count}
+            onPress={onPress}
+            onHold={onHold}
+            held={held}
+            locked={locked}
+          />
         </Animated.View>
         <View style={styles.buttonSlot} pointerEvents="none">
           <AnimatedSquircle style={[styles.button, buttonStyle]}>

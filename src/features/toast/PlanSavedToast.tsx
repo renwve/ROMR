@@ -20,8 +20,11 @@ import { rubberBand, SLIDE } from '@/constants/motion';
 import { colors, fonts, shadows } from '@/constants/theme';
 import { useToast } from './ToastContext';
 
-const WIDTH = 300;
 const HEIGHT = 52;
+// Figma "Plan Saved Toast": the Edit pill's width, and the gap between it and
+// the message.
+const EDIT_WIDTH = 80;
+const GAP = 12;
 // Figma "Screen w/ Toast": it sits this far above the nav bar.
 const ABOVE_NAV = 12;
 // Hidden, it's tucked behind the nav bar, its top edge level with the bar's.
@@ -50,16 +53,18 @@ function popUpAndHold() {
 // from behind the nav bar to sit ABOVE_NAV above it, wherever the bar's top is
 // (its height changes with the page; `navHeight` follows it), stays up for
 // HOLD_MS and then tucks away again. Saving another plan while it's up pops it
-// afresh. It can be swiped down to dismiss it sooner. Tapping it opens Saved;
-// tapping "Edit" opens Figma "Choose Collection" for the plan just saved.
-// Either way it tucks away.
+// afresh. It can be swiped down to dismiss it sooner. As wide as the nav bar,
+// it's two pills side by side: "Plan Saved to Collection", which opens Saved,
+// and a separate "Edit", which opens Figma "Choose Collection" for the plan
+// just saved. Either way it tucks away.
 // The nav bar draws it behind itself.
 export function PlanSavedToast({ navHeight }: { navHeight: SharedValue<number> }) {
   const { planSavedKey, openChooseCollection } = useToast();
   // How far below its resting spot it is: 0 = up, HIDDEN = tucked away.
   const drop = useSharedValue(HIDDEN);
-  // Where "Edit" starts across the toast; taps from there on are its own.
-  const editLeft = useSharedValue(WIDTH);
+  // Where Edit's share of the toast starts (halfway across the gap before
+  // it); taps from there on are its own.
+  const editLeft = useSharedValue(Number.MAX_VALUE);
 
   useEffect(() => {
     if (planSavedKey === 0) return;
@@ -103,39 +108,50 @@ export function PlanSavedToast({ navHeight }: { navHeight: SharedValue<number> }
   return (
     <GestureDetector gesture={Gesture.Race(swipe, tap)}>
       <Animated.View style={[styles.toast, style]}>
-        <View style={styles.message}>
+        <View style={[styles.pill, styles.message]}>
           <Image source={require('@/assets/icons/heart-saved.svg')} style={styles.heart} />
           <Text style={styles.text}>Plan Saved to Collection</Text>
         </View>
-        <Text style={styles.text} onLayout={(event) => editLeft.set(event.nativeEvent.layout.x)}>
-          Edit
-        </Text>
+        <View
+          style={[styles.pill, styles.edit]}
+          onLayout={(event) => editLeft.set(event.nativeEvent.layout.x - GAP / 2)}>
+          <Text style={styles.text}>Edit</Text>
+        </View>
       </Animated.View>
     </GestureDetector>
   );
 }
 
 const styles = StyleSheet.create({
+  // Spans the nav bar it sits above (the bar's wrapper sets the sides).
   toast: {
     position: 'absolute',
-    alignSelf: 'center',
-    width: WIDTH,
+    left: 0,
+    right: 0,
     height: HEIGHT,
     flexDirection: 'row',
+    gap: GAP,
+  },
+  pill: {
+    height: HEIGHT,
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     // Figma's stroke sits inside the frame, so the 16pt padding includes it.
-    padding: 15,
+    paddingHorizontal: 15,
     borderWidth: 1,
     borderColor: colors.white200,
     borderRadius: 100,
     backgroundColor: colors.white100,
     boxShadow: shadows.soft,
   },
+  // The heart and message, centred in what Edit leaves.
   message: {
+    flex: 1,
     flexDirection: 'row',
-    alignItems: 'center',
     gap: 4,
+  },
+  edit: {
+    width: EDIT_WIDTH,
   },
   heart: {
     width: 20,

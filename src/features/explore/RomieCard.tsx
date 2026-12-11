@@ -15,8 +15,8 @@ import { colors, shadows } from '@/constants/theme';
 
 const RADIUS = 24;
 // Figma's "Romie Gradient" (not a colour variable).
-const ROMIE_GRADIENT = ['#7D87E9', '#7582ED', '#6ABDC7', '#9B64F8', '#EE88F4'] as const;
-const ROMIE_STOPS = [0, 0.2404, 0.4663, 0.7356, 1] as const;
+export const ROMIE_GRADIENT = ['#7D87E9', '#7582ED', '#6ABDC7', '#9B64F8', '#EE88F4'] as const;
+export const ROMIE_STOPS = [0, 0.2404, 0.4663, 0.7356, 1] as const;
 // Figma's 20pt layer blur made 30% softer (26pt), as a CSS blur (Figma's
 // radius is twice the CSS one).
 const GLOW_BLUR = 13;

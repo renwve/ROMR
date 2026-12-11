@@ -21,15 +21,19 @@ const PLACEHOLDER_COLOR = '#0069E2';
 // (if it's under way) how long is left ("Variant2", "Not yet started"). Pressing
 // the caret opens it smoothly: its photo unfolds above, with its status and
 // category, and the card lifts onto a shadow ("Expanded Ongoing",
-// "Expanded Ready"). The caret turns half a turn clockwise each time.
+// "Expanded Ready"). The caret turns half a turn clockwise each time. A plan
+// started from a recommendation (`onPress`) reopens its chat when its photo or
+// name is tapped.
 export function TripCard({
   trip,
   open,
   onToggle,
+  onPress,
 }: {
   trip: Trip;
   open: boolean;
   onToggle: () => void;
+  onPress?: () => void;
 }) {
   const photoHeight = trip.ongoing ? PHOTO_ONGOING : PHOTO_READY;
   const progress = useSharedValue(open ? 1 : 0);
@@ -58,7 +62,11 @@ export function TripCard({
         {/* The photo unfolds from the top; its contents stay put, so they're
             uncovered from the top down as it opens. */}
         <Animated.View style={[styles.photoClip, photoStyle]}>
-          <View
+          {/* The name below is the accessible button; this is a bigger target. */}
+          <Pressable
+            accessible={false}
+            disabled={!onPress}
+            onPress={onPress}
             style={[
               styles.photo,
               { height: photoHeight },
@@ -81,17 +89,22 @@ export function TripCard({
                 <Text style={styles.noteText}>{trip.ongoing.note}</Text>
               </View>
             ) : null}
-          </View>
+          </Pressable>
         </Animated.View>
         <View style={styles.info}>
           <View style={styles.titleRow}>
-            <View style={styles.titleText}>
+            <Pressable
+              accessibilityRole={onPress ? 'button' : undefined}
+              accessibilityLabel={onPress ? `Continue planning ${trip.title}` : undefined}
+              disabled={!onPress}
+              onPress={onPress}
+              style={styles.titleText}>
               <Text style={styles.title}>{trip.title}</Text>
               <View style={styles.dateRow}>
-                <Text style={styles.dates}>{trip.dates}</Text>
+                {trip.dates ? <Text style={styles.dates}>{trip.dates}</Text> : null}
                 {trip.ongoing ? null : <Text style={styles.notStarted}>Not yet started</Text>}
               </View>
-            </View>
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={open ? `Close ${trip.title}` : `Open ${trip.title}`}

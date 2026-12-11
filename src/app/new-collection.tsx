@@ -10,10 +10,7 @@ import { NewCollectionHeader, StatusBarSpace } from '@/components/PageHeader';
 import { ScalePressable } from '@/components/ScalePressable';
 import { colors, fonts, shadows } from '@/constants/theme';
 import { useCollections } from '@/features/saved/CollectionsContext';
-
-// Placeholder saves to pick from until there's a backend: the user's saves,
-// i.e. everything in The Everything Collection.
-const SAVES = ['1', '2', '3', '4', '5', '6'].map((id) => ({ id, title: 'Title' }));
+import { placePhoto, useSaves } from '@/features/saved/SavesContext';
 
 // Figma "Saved - New Collection" (and "- Keyboard Up" while naming it): name a
 // new collection and tick the saves to put in it. The check creates it and
@@ -26,6 +23,12 @@ const SAVES = ['1', '2', '3', '4', '5', '6'].map((id) => ({ id, title: 'Title' }
 export default function NewCollectionScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { collections, addCollection, renameCollection } = useCollections();
+  // The saves to pick from: everything in The Everything Collection.
+  const { savedIds, placeFor } = useSaves();
+  const saves = savedIds.flatMap((saveId) => {
+    const place = placeFor(saveId);
+    return place ? [{ id: saveId, title: place.title, photo: placePhoto(place) }] : [];
+  });
   // The collection being renamed, if this is Edit Collection.
   const editing = collections.find((collection) => collection.id === id);
   const insets = useSafeAreaInsets();
@@ -50,7 +53,7 @@ export default function NewCollectionScreen() {
   };
 
   // Two saves per row.
-  const rows = SAVES.reduce<(typeof SAVES)[]>((all, save, index) => {
+  const rows = saves.reduce<(typeof saves)[]>((all, save, index) => {
     if (index % 2 === 0) all.push([save]);
     else all[all.length - 1].push(save);
     return all;
@@ -109,6 +112,13 @@ export default function NewCollectionScreen() {
                         style={styles.tileTarget}
                         contentStyle={styles.tileContent}>
                         <View style={[styles.tile, isPicked && styles.tilePicked]}>
+                          {save.photo ? (
+                            <Image
+                              source={save.photo}
+                              style={StyleSheet.absoluteFill}
+                              contentFit="cover"
+                            />
+                          ) : null}
                           <Image
                             source={
                               isPicked
@@ -118,10 +128,14 @@ export default function NewCollectionScreen() {
                             style={styles.tick}
                           />
                         </View>
-                        <Text style={styles.tileTitle}>{save.title}</Text>
+                        <Text style={styles.tileTitle} numberOfLines={1}>
+                          {save.title}
+                        </Text>
                       </ScalePressable>
                     );
                   })}
+                  {/* An odd one out keeps a half-width tile. */}
+                  {row.length === 1 ? <View style={styles.tileTarget} /> : null}
                 </View>
               ))}
             </View>
@@ -194,6 +208,7 @@ const styles = StyleSheet.create({
     height: 170,
     alignItems: 'flex-end',
     padding: 12,
+    overflow: 'hidden',
     borderRadius: 16,
     backgroundColor: colors.blue100,
   },

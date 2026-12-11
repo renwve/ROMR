@@ -1,4 +1,3 @@
-
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -8,11 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CollectionHeader, StatusBarSpace } from '@/components/PageHeader';
 import { RubberBandScrollView } from '@/components/RubberBandScrollView';
 import { colors, fonts } from '@/constants/theme';
-import {
-  type DailyRec,
-  findRecByPageId,
-} from '@/features/explore/content';
-import { EVERYTHING_ID, useSaves } from '@/features/saved/SavesContext';
+import type { DailyRec } from '@/features/explore/content';
+import { useCollections } from '@/features/saved/CollectionsContext';
+import { EVERYTHING_ID, placePhoto, useSaves } from '@/features/saved/SavesContext';
 
 type SavedRec = {
   id: string;
@@ -20,22 +17,22 @@ type SavedRec = {
 };
 
 // Figma "Saved - Open Collection": a collection's saves, newest first.
-// The newest spans the width; the rest follow two to a row.
+// The newest spans the width; the rest follow two to a row. The Everything
+// Collection holds every save; the user's own collections, the ones picked for
+// them.
 export default function CollectionScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { savedIds } = useSaves();
+  const { savedIds, placeFor } = useSaves();
+  const { collections } = useCollections();
   const insets = useSafeAreaInsets();
 
-  const saves: SavedRec[] =
-    id === EVERYTHING_ID
-      ? savedIds.flatMap((savedId): SavedRec[] => {
-          // The helper currently has an undefined-only return type,
-          // so explicitly type its intended result as a DailyRec.
-          const rec = findRecByPageId(savedId) as DailyRec | undefined;
-
-          return rec?.page ? [{ id: savedId, rec }] : [];
-        })
-      : [];
+  const collection = collections.find((own) => own.id === id);
+  const title = id === EVERYTHING_ID ? 'The Everything Collection' : (collection?.name ?? '');
+  const ids = id === EVERYTHING_ID ? savedIds : (collection?.saveIds ?? []);
+  const saves: SavedRec[] = ids.flatMap((saveId): SavedRec[] => {
+    const rec = placeFor(saveId);
+    return rec ? [{ id: saveId, rec }] : [];
+  });
 
   const [first, ...rest] = saves;
 
@@ -54,14 +51,11 @@ export default function CollectionScreen() {
       <StatusBar style="dark" />
       <StatusBarSpace />
 
-      <CollectionHeader title="The Everything Collection" />
+      <CollectionHeader title={title} />
 
       <RubberBandScrollView
         style={styles.page}
-        contentContainerStyle={[
-          styles.content,
-          { paddingBottom: insets.bottom + 24 },
-        ]}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
         showsVerticalScrollIndicator={false}>
         <View style={styles.list}>
           {first ? <SaveTile id={first.id} rec={first.rec} /> : null}
@@ -69,11 +63,7 @@ export default function CollectionScreen() {
           {pairs.map((row) => (
             <View key={row[0].id} style={styles.row}>
               {row.map((save) => (
-                <SaveTile
-                  key={save.id}
-                  id={save.id}
-                  rec={save.rec}
-                />
+                <SaveTile key={save.id} id={save.id} rec={save.rec} />
               ))}
 
               {/* An odd one out keeps a half-width tile. */}
@@ -88,6 +78,8 @@ export default function CollectionScreen() {
 
 // One save: its photo and title.
 function SaveTile({ id, rec }: { id: string; rec: DailyRec }) {
+  const photo = placePhoto(rec);
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -95,18 +87,13 @@ function SaveTile({ id, rec }: { id: string; rec: DailyRec }) {
       onPress={() =>
         router.push({
           pathname: '/daily-rec',
-          params: { id },
+          // The page reads the place from here, as when opened from Explore.
+          params: { id, place: JSON.stringify(rec) },
         })
       }
       style={styles.tile}>
       <View style={styles.photo}>
-        {rec.image ? (
-          <Image
-            source={rec.image}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-          />
-        ) : null}
+        {photo ? <Image source={photo} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
       </View>
 
       <Text style={styles.title} numberOfLines={1}>
