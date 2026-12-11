@@ -5,22 +5,21 @@ import { SwipeRow } from '@/components/SwipeRow';
 import { colors, fonts } from '@/constants/theme';
 import { CATEGORY_CARD_WIDTH, CategoryCard } from './CategoryCard';
 
+import type { DailyRec } from './content';
+
 const SIDE = 16;
 const CARD_GAP = 12;
-// Placeholder places until there's real content: five per category.
-const PLACES = [1, 2, 3, 4, 5];
 
-// Figma "Explore/Home - Example Cards": a category (Newly Discovered, Near
-// You, …) with a row of place cards the user scrolls sideways.
 export function PlaceSection({
   title,
   subtitle,
   action,
+  places = [],
 }: {
   title: string;
   subtitle: string;
-  // Shown at the heading's right, like Newly Discovered's Refine button.
   action?: ReactNode;
+  places?: DailyRec[];
 }) {
   return (
     <View style={styles.section}>
@@ -29,13 +28,27 @@ export function PlaceSection({
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.subtitle}>{subtitle}</Text>
         </View>
+
         {action}
       </View>
-      <SwipeRow step={CATEGORY_CARD_WIDTH + CARD_GAP} contentContainerStyle={styles.cards}>
-        {PLACES.map((place) => (
-          <CategoryCard key={place} title="Title" detail="Brief Description" />
-        ))}
-      </SwipeRow>
+
+      {places.length > 0 ? (
+        <SwipeRow
+          step={CATEGORY_CARD_WIDTH + CARD_GAP}
+          contentContainerStyle={styles.cards}
+        >
+          {places.map((place, index) => (
+            <CategoryCard
+              key={
+                place.context?.id ??
+                place.page?.id ??
+                `${place.title}-${index}`
+              }
+              place={place}
+            />
+          ))}
+        </SwipeRow>
+      ) : null}
     </View>
   );
 }

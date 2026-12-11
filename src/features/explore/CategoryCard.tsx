@@ -1,38 +1,90 @@
 import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ScalePressable } from '@/components/ScalePressable';
 import { colors, fonts } from '@/constants/theme';
 import { useToast } from '@/features/toast/ToastContext';
 
+import type { DailyRec } from './content';
+
 export const CATEGORY_CARD_WIDTH = 240;
 
-// Figma component set "Category Card": a place in one of Explore's category
-// rows, with a heart to save it. The heart is an outline by default and fills
-// pink once saved ("Card Saved"); tapping it toggles. Saving shows the "Plan
-// Saved" toast.
-export function CategoryCard({ title, detail }: { title: string; detail: string }) {
+export function CategoryCard({ place }: { place: DailyRec }) {
   const [saved, setSaved] = useState(false);
   const { showPlanSaved } = useToast();
 
+  const imageSource =
+    place.image ??
+    (place.context?.imageUrl
+      ? { uri: place.context.imageUrl }
+      : place.context?.photoUrl
+        ? { uri: place.context.photoUrl }
+        : null);
+
+  const openPlace = () => {
+    const id =
+      place.context?.id ??
+      place.page?.id ??
+      place.title;
+
+    router.push({
+      pathname: '/daily-rec',
+      params: {
+        id,
+        place: JSON.stringify(place),
+      },
+    });
+  };
+
   return (
     <View style={styles.card}>
-      <View style={styles.image} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`View ${place.title}`}
+        onPress={openPlace}
+      >
+        {imageSource ? (
+          <Image
+            source={imageSource}
+            style={styles.image}
+            contentFit="cover"
+            transition={200}
+          />
+        ) : (
+          <View style={styles.image} />
+        )}
+      </Pressable>
+
       <View style={styles.footer}>
-        <View style={styles.text}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.detail}>{detail}</Text>
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`View ${place.title}`}
+          onPress={openPlace}
+          style={styles.text}
+        >
+          <Text style={styles.title} numberOfLines={1}>
+            {place.title}
+          </Text>
+
+          <Text style={styles.detail} numberOfLines={2}>
+            {place.detail}
+          </Text>
+        </Pressable>
+
         <ScalePressable
           accessibilityRole="button"
-          accessibilityLabel="Save"
+          accessibilityLabel={
+            saved ? 'Remove saved place' : 'Save place'
+          }
           accessibilityState={{ selected: saved }}
           hitSlop={12}
           onPress={() => {
             if (!saved) showPlanSaved();
-            setSaved(!saved);
-          }}>
+            setSaved((current) => !current);
+          }}
+        >
           <Image
             source={
               saved
@@ -40,6 +92,7 @@ export function CategoryCard({ title, detail }: { title: string; detail: string 
                 : require('@/assets/icons/heart.svg')
             }
             style={styles.heart}
+            contentFit="contain"
           />
         </ScalePressable>
       </View>
@@ -53,6 +106,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   image: {
+    width: '100%',
     height: 140,
     borderRadius: 16,
     backgroundColor: colors.blue100,
@@ -62,8 +116,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingRight: 4,
+    gap: 8,
   },
   text: {
+    flex: 1,
     gap: 4,
   },
   title: {

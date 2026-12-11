@@ -1,3 +1,4 @@
+
 import { Image, type ImageSource } from 'expo-image';
 import type { Tabs } from 'expo-router';
 import { useEffect, useState, type ComponentProps } from 'react';
@@ -234,10 +235,20 @@ function TripInput({
   planMode: SharedValue<number>;
   enabled: boolean;
 }) {
-  const { start, send, draft, setDraft, messages, inputRef } = useNewPlan();
+  const {
+    start,
+    send,
+    draft,
+    setDraft,
+    messages,
+    inputRef,
+    isLoading,
+  } = useNewPlan();
+
   const keyboardHeight = useKeyboardHeight();
 
-  const canSend = draft.trim().length > 0;
+  const canSend = draft.trim().length > 0 && !isLoading;
+
   const submit = () => {
     if (!canSend) return;
     send(draft);

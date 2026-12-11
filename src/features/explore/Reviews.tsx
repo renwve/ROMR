@@ -1,6 +1,14 @@
+
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import { ScalePressable } from '@/components/ScalePressable';
 import { TextReveal } from '@/components/TextReveal';
@@ -12,44 +20,123 @@ import { REVIEW_SUMMARY } from './romieHeadings';
 
 const SUMMARY_LINE_HEIGHT = 18;
 
-// The word under the score (Figma shows "Excellent" for 4.9).
+const STARS = [1, 2, 3, 4, 5];
+
 function ratingWord(rating: number) {
   if (rating >= 4.5) return 'Excellent';
   if (rating >= 4) return 'Very good';
   if (rating >= 3) return 'Good';
+  if (rating >= 2) return 'Fair';
   return 'Mixed';
 }
 
-// Figma "Explore/Home - Reviews": the Reviews tab of a Daily Rec page. The
-// overall rating, then Romie's summary of the reviews. The summary card works
-// like the Roverview: it's mounted when the tab is opened, so its glow plays and
-// its text reveals each time the user switches to Reviews.
-export function Reviews({ reviews }: { reviews: RecReviews }) {
+function openLink(url?: string) {
+  if (!url) return;
+  void Linking.openURL(url);
+}
+
+type ReviewsProps = {
+  reviews?: RecReviews;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+};
+
+// The Reviews tab of a Daily Rec page.
+// Real Google reviews are displayed with their original author attribution.
+// Romie summarizes the returned reviews without generating fake review content.
+export function Reviews({
+  reviews,
+  loading = false,
+  error,
+  onRetry,
+}: ReviewsProps) {
   const romie = useRomieGlow(true);
+
+  if (loading && !reviews) {
+    return (
+      <View style={styles.stateContainer}>
+        <ActivityIndicator size="large" color={colors.blue300} />
+        <Text style={styles.stateTitle}>Finding real reviews...</Text>
+        <Text style={styles.stateDescription}>
+          Romie is gathering reviews from Google Maps.
+        </Text>
+      </View>
+    );
+  }
+
+  if (error && !reviews) {
+    return (
+      <View style={styles.stateContainer}>
+        <Text style={styles.stateTitle}>Couldn't load reviews</Text>
+        <Text style={styles.stateDescription}>{error}</Text>
+        {onRetry ? (
+          <ScalePressable
+            accessibilityRole="button"
+            onPress={onRetry}
+            style={styles.retryTarget}
+            contentStyle={styles.retryButton}>
+            <Text style={styles.retryText}>Try again</Text>
+          </ScalePressable>
+        ) : null}
+      </View>
+    );
+  }
+
+  if (!reviews || reviews.items.length === 0) {
+    return (
+      <View style={styles.stateContainer}>
+        <Text style={styles.stateTitle}>No reviews available yet</Text>
+        <Text style={styles.stateDescription}>
+          We couldn't find any public Google reviews for this place.
+        </Text>
+        {reviews?.googleMapsUri ? (
+          <Pressable onPress={() => openLink(reviews.googleMapsUri)}>
+            <Text style={styles.googleLink}>View on Google Maps</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
+
+  const numericRating = Number(reviews.rating);
 
   return (
     <View style={styles.content}>
       <View style={styles.rating}>
-        {/* The row fills the card: the score keeps its full width on one line
-            (Android measured "4.8/5" short and wrapped it after the slash), and
-            the word and count take the rest. */}
         <View style={styles.score}>
-          <Image source={require('@/assets/icons/star-rating-40.svg')} style={styles.star} />
+          <Image
+            source={require('@/assets/icons/star-rating-40.svg')}
+            style={styles.star}
+          />
           <Text style={styles.scoreText} numberOfLines={1}>
             {reviews.rating}/5
           </Text>
         </View>
+
         <View style={styles.ratingText}>
-          <Text style={styles.ratingWord}>{ratingWord(Number(reviews.rating))}</Text>
+          <Text style={styles.ratingWord}>
+            {Number.isFinite(numericRating)
+              ? ratingWord(numericRating)
+              : 'Google rating'}
+          </Text>
           <Text style={styles.count}>{reviews.count} Reviews</Text>
         </View>
       </View>
+
       <RomieCard romie={romie}>
         <View style={styles.summary}>
           <View style={styles.summaryHeading}>
-            <RomieHeading heading={REVIEW_SUMMARY} turn={romie.turn} glow={romie.glow} />
-            <Text style={styles.source}>From real reviews, powered by Romie</Text>
+            <RomieHeading
+              heading={REVIEW_SUMMARY}
+              turn={romie.turn}
+              glow={romie.glow}
+            />
+            <Text style={styles.source}>
+              Google reviews, summarized by Romie
+            </Text>
           </View>
+
           <TextReveal
             text={reviews.summary}
             style={styles.summaryText}
@@ -60,57 +147,151 @@ export function Reviews({ reviews }: { reviews: RecReviews }) {
           />
         </View>
       </RomieCard>
+
+      <Text style={styles.reviewOrder}>
+        {reviews.reviewOrder ??
+          'Reviews are ordered by Google by relevance.'}
+      </Text>
+
       <View style={styles.reviews}>
-        {reviews.items.map((review) => (
-          <ReviewPane key={review.username} review={review} />
+        {reviews.items.map((review, index) => (
+          <ReviewPane
+            key={`${review.username}-${review.when}-${index}`}
+            review={review}
+          />
         ))}
       </View>
+
+      {reviews.googleMapsUri ? (
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => openLink(reviews.googleMapsUri)}
+          style={styles.allReviewsLink}>
+          <Text style={styles.googleLink}>
+            View this place on Google Maps
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {loading ? (
+        <View style={styles.refreshing}>
+          <ActivityIndicator size="small" color={colors.blue300} />
+          <Text style={styles.refreshingText}>Updating reviews...</Text>
+        </View>
+      ) : null}
+
+      {error ? (
+        <Text style={styles.inlineError}>{error}</Text>
+      ) : null}
     </View>
   );
 }
 
-const STARS = [1, 2, 3, 4, 5];
-
-// Figma component set "Review pane": the reviewer (a placeholder avatar, their
-// name and how many reviews they've written), a "more" button that doesn't do
-// anything yet, five stars and when it was written, up to 6 lines of text, and
-// "This was helpful". Tapping its icon or text toggles between "Default" (gray
-// outline) and "Liked review" (filled navy), shrinking while held like the
-// app's other buttons.
+// Individual Google review pane.
+// Reviewer counts are intentionally omitted because Google does not provide
+// that information in the review response.
 function ReviewPane({ review }: { review: Review }) {
   const [liked, setLiked] = useState(false);
+
+  const hasRating =
+    typeof review.rating === 'number' &&
+    Number.isFinite(review.rating);
+
+  const roundedRating = hasRating
+    ? Math.round(review.rating as number)
+    : 0;
 
   return (
     <View style={styles.pane}>
       <View style={styles.reviewer}>
         <View style={styles.reviewerInfo}>
-          <View style={styles.avatar} />
+          {review.authorPhotoUri ? (
+            <Image
+              source={{ uri: review.authorPhotoUri }}
+              style={styles.avatar}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+            />
+          ) : (
+            <View style={styles.avatar} />
+          )}
+
           <View style={styles.reviewerText}>
-            <Text style={styles.username} numberOfLines={1}>
-              {review.username}
-            </Text>
-            <Text style={styles.reviewerCount}>{review.reviewerCount} reviews</Text>
+            {review.authorUri ? (
+              <Pressable
+                accessibilityRole="link"
+                onPress={() => openLink(review.authorUri)}>
+                <Text style={styles.username} numberOfLines={1}>
+                  {review.username}
+                </Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.username} numberOfLines={1}>
+                {review.username}
+              </Text>
+            )}
+
+            <Text style={styles.reviewerSource}>Google reviewer</Text>
           </View>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="More" hitSlop={10}>
-          <Image source={require('@/assets/icons/dots-three.svg')} style={styles.more} />
-        </Pressable>
+
+        {review.flagContentUri ? (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Report this review on Google"
+            hitSlop={10}
+            onPress={() => openLink(review.flagContentUri)}>
+            <Image
+              source={require('@/assets/icons/dots-three.svg')}
+              style={styles.more}
+            />
+          </Pressable>
+        ) : null}
       </View>
-      <View style={styles.stars} accessible accessibilityLabel={`5 stars, ${review.when}`}>
+
+      <View
+        style={styles.stars}
+        accessible
+        accessibilityLabel={
+          hasRating
+            ? `${review.rating} out of 5 stars, ${review.when}`
+            : `No rating, ${review.when}`
+        }>
         <View style={styles.starRow}>
           {STARS.map((star) => (
             <Image
               key={star}
               source={require('@/assets/icons/star-rating.svg')}
-              style={styles.smallStar}
+              style={[
+                styles.smallStar,
+                star > roundedRating && styles.emptyStar,
+              ]}
             />
           ))}
         </View>
+
+        {hasRating ? (
+          <Text style={styles.reviewRating}>
+            {review.rating}/5
+          </Text>
+        ) : null}
+
         <Text style={styles.when}>{review.when}</Text>
       </View>
+
       <Text style={styles.reviewText} numberOfLines={6}>
         {review.text}
       </Text>
+
+      {review.googleMapsUri ? (
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => openLink(review.googleMapsUri)}
+          style={styles.reviewGoogleLink}>
+          <Text style={styles.googleLink}>View on Google Maps</Text>
+        </Pressable>
+      ) : null}
+
       <ScalePressable
         accessibilityRole="button"
         accessibilityState={{ selected: liked }}
@@ -126,7 +307,13 @@ function ReviewPane({ review }: { review: Review }) {
           }
           style={styles.thumb}
         />
-        <Text style={[styles.helpfulText, liked && styles.helpfulTextLiked]}>This was helpful</Text>
+        <Text
+          style={[
+            styles.helpfulText,
+            liked && styles.helpfulTextLiked,
+          ]}>
+          This was helpful
+        </Text>
       </ScalePressable>
     </View>
   );
@@ -163,8 +350,6 @@ const styles = StyleSheet.create({
   },
   scoreText: {
     flexShrink: 0,
-    // Android measures some scores (4.8/5) a few points short of what it draws
-    // at this letter spacing; the spare room keeps them from being cut off.
     paddingRight: 4,
     fontFamily: fonts.semiBold,
     fontSize: 32,
@@ -207,6 +392,14 @@ const styles = StyleSheet.create({
     letterSpacing: -0.7,
     color: colors.gray500,
   },
+  reviewOrder: {
+    marginTop: -6,
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: -0.4,
+    color: colors.gray500,
+  },
   reviews: {
     gap: 10,
   },
@@ -231,7 +424,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     gap: 12,
   },
-  // Figma's placeholder for the reviewer's photo.
   avatar: {
     width: 48,
     height: 48,
@@ -249,7 +441,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.8,
     color: colors.blue900,
   },
-  reviewerCount: {
+  reviewerSource: {
     fontFamily: fonts.regular,
     fontSize: 14,
     lineHeight: 18,
@@ -264,6 +456,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexWrap: 'wrap',
   },
   starRow: {
     flexDirection: 'row',
@@ -272,6 +465,15 @@ const styles = StyleSheet.create({
   smallStar: {
     width: 16,
     height: 16,
+  },
+  emptyStar: {
+    opacity: 0.25,
+  },
+  reviewRating: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.blue900,
   },
   when: {
     fontFamily: fonts.regular,
@@ -287,7 +489,17 @@ const styles = StyleSheet.create({
     letterSpacing: -0.8,
     color: colors.gray700,
   },
-  // Only as wide as the icon and text, so the rest of the row isn't a target.
+  reviewGoogleLink: {
+    alignSelf: 'flex-start',
+    marginTop: -12,
+  },
+  googleLink: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.blue300,
+    textDecorationLine: 'underline',
+  },
   helpfulTarget: {
     alignSelf: 'flex-start',
   },
@@ -309,5 +521,61 @@ const styles = StyleSheet.create({
   },
   helpfulTextLiked: {
     color: colors.blue900,
+  },
+  stateContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingHorizontal: 28,
+    paddingVertical: 56,
+  },
+  stateTitle: {
+    fontFamily: fonts.semiBold,
+    fontSize: 17,
+    lineHeight: 22,
+    color: colors.blue900,
+    textAlign: 'center',
+  },
+  stateDescription: {
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.gray500,
+    textAlign: 'center',
+  },
+  retryTarget: {
+    marginTop: 4,
+  },
+  retryButton: {
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+    borderRadius: 20,
+    backgroundColor: colors.blue900,
+  },
+  retryText: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    color: colors.white100,
+  },
+  allReviewsLink: {
+    alignSelf: 'center',
+    paddingVertical: 8,
+  },
+  refreshing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  refreshingText: {
+    fontFamily: fonts.regular,
+    fontSize: 13,
+    color: colors.gray500,
+  },
+  inlineError: {
+    fontFamily: fonts.regular,
+    fontSize: 13,
+    color: colors.gray500,
+    textAlign: 'center',
   },
 });
