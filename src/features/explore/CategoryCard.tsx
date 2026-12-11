@@ -71,6 +71,12 @@ export function CategoryCard({ place }: { place: DailyRec }) {
           <Text style={styles.detail} numberOfLines={2}>
             {place.detail}
           </Text>
+
+          {place.developer ? (
+            <Text style={styles.developer}>
+              Picked by {place.developer}
+            </Text>
+          ) : null}
         </Pressable>
 
         <ScalePressable
@@ -134,6 +140,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 18,
     letterSpacing: -0.7,
+    color: colors.gray700,
+  },
+  developer: {
+    fontFamily: fonts.semiBold,
+    fontSize: 11,
+    lineHeight: 14,
+    letterSpacing: 0,
     color: colors.gray700,
   },
   heart: {

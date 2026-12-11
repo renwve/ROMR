@@ -361,35 +361,55 @@ export default function DailyRecScreen() {
     };
   }, [navigation]);
 
-  const startPlanning = () => {
-    if (!rec) return;
+  /**
+   * Start a new planning conversation using the exact
+   * recommendation currently being viewed.
+   *
+   * The selected place is passed into NewPlanContext,
+   * which keeps it attached to every message sent to Groq.
+   */
+const startPlanning = () => {
+  if (!rec) return;
 
-    const category: Category =
-      context?.category ??
-      (page?.roverview === 'Hangout'
-        ? 'Hang Out'
-        : page?.roverview === 'Food'
-          ? 'Food'
-          : 'Travel');
+  const category: Category =
+    context?.category ??
+    (page?.roverview === 'Hangout'
+      ? 'Hang Out'
+      : page?.roverview === 'Food'
+        ? 'Food'
+        : 'Travel');
 
-    startWithPlace({
-      id: placeId,
-      name: title,
-      category,
-      description:
-        context?.description ?? detail,
-      why:
-        context?.why ?? page?.why ?? '',
-      bestTime:
-        context?.bestTime ?? page?.bestTime ?? '',
-      flightTime:
-        context?.flightTime ?? page?.flightTime ?? '',
-      stay:
-        context?.stay ?? page?.stay ?? '',
-    });
+  const highlights = context?.highlights
+    ? context.highlights
+    : (page?.highlights ?? []).map((highlight) =>
+        typeof highlight === 'string'
+          ? highlight
+          : JSON.stringify(highlight),
+      );
 
-    router.back();
-  };
+  startWithPlace({
+    id: placeId,
+    name: title,
+    location:
+      context?.location?.trim() ||
+      detail.trim() ||
+      title,
+    category,
+    description:
+      context?.description || detail,
+    why:
+      context?.why || page?.why || '',
+    bestTime:
+      context?.bestTime || page?.bestTime || '',
+    flightTime:
+      context?.flightTime || page?.flightTime || '',
+    stay:
+      context?.stay || page?.stay || '',
+    highlights,
+  });
+
+  router.back();
+};
 
   if (!rec) {
     return null;

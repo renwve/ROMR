@@ -1,3 +1,4 @@
+
 import type {
   Category,
   DailyRec,
@@ -13,6 +14,8 @@ export type ExploreOnboardingData = {
   travellerTypes: string[];
 };
 
+export type ExploreStage = 'initial' | 'nearYou' | 'additional';
+
 export type GeneratedPlace = {
   id: string;
   title: string;
@@ -22,18 +25,21 @@ export type GeneratedPlace = {
   description: string;
   why: string;
   bestTime: string;
+  flightTime?: string;
+  stay?: string;
   highlights: string[];
   imageQuery?: string;
-  imageUrl?: string | null;
+  imageUrl: string | null;
   photographer?: string | null;
   photographerUrl?: string | null;
   photoUrl?: string | null;
+  flightTimeLabel?: string;
+  stayLabel?: string;
+  developer?: string;
 };
 
 export type GeneratedDailyRec = GeneratedPlace & {
   action: string;
-  flightTime?: string;
-  stay?: string;
 };
 
 export type GeneratedSection = {
@@ -49,7 +55,7 @@ export type GeneratedExploreFeed = {
   dailyRecs: GeneratedDailyRec[];
   sections: GeneratedSection[];
   generatedAt: string;
-  complete?: boolean;
+  complete: boolean;
 };
 
 type ExploreAPIResult = {
@@ -57,6 +63,7 @@ type ExploreAPIResult = {
     dailyRecs: GeneratedDailyRec[];
     sections: GeneratedSection[];
   };
+  stage?: ExploreStage;
   generatedAt?: string;
   error?: string;
 };
@@ -64,53 +71,179 @@ type ExploreAPIResult = {
 const EXPLORE_API_URL =
   'https://romr-groq-api.vercel.app/api/generate-explore';
 
-const AI_SECTION_TARGETS: Record<
-  string,
-  { category: Category; title: string }
-> = {
-  'travel-newly-discovered': {
-    category: 'Travel',
-    title: 'Newly Discovered',
-  },
-  'travel-near-you': {
-    category: 'Travel',
-    title: 'Near You',
-  },
-  'travel-memorable-getaways': {
-    category: 'Travel',
-    title: 'Memorable Getaways',
-  },
-  'food-just-opened': {
-    category: 'Food',
-    title: 'Just Opened',
-  },
-  'food-near-you': {
-    category: 'Food',
-    title: 'Near You',
-  },
-  'food-unforgettable-meals': {
-    category: 'Food',
-    title: 'Unforgettable Meals',
-  },
-  'hangout-just-opened': {
-    category: 'Hang Out',
-    title: 'Just Opened',
-  },
-  'hangout-near-you': {
-    category: 'Hang Out',
-    title: 'Near You',
-  },
-  'hangout-relaxing-spaces': {
-    category: 'Hang Out',
-    title: 'Relaxing Spaces',
-  },
+const CATEGORIES: Category[] = [
+  'Travel',
+  'Food',
+  'Hang Out',
+];
+
+const STAGE_SECTION_IDS: Record<ExploreStage, string[]> = {
+  initial: [
+    'travel-newly-discovered',
+    'food-just-opened',
+    'hangout-just-opened',
+  ],
+  nearYou: [
+    'travel-near-you',
+    'food-near-you',
+    'hangout-near-you',
+  ],
+  additional: [
+    'travel-memorable-getaways',
+    'food-unforgettable-meals',
+    'hangout-relaxing-spaces',
+    'travel-dev-picks',
+    'food-dev-picks',
+    'hangout-dev-picks',
+  ],
 };
+
+const DAILY_REC_COUNT = 15;
+const PLACES_PER_SECTION = 3;
+
+function hasImage(place: GeneratedPlace): boolean {
+  return (
+    typeof place.imageUrl === 'string' &&
+    place.imageUrl.trim().length > 0
+  );
+}
+
+function validatePlace(
+  place: GeneratedPlace,
+  expectedCategory: Category,
+  description: string,
+): void {
+  if (
+    !place ||
+    typeof place.id !== 'string' ||
+    typeof place.title !== 'string' ||
+    typeof place.location !== 'string' ||
+    place.category !== expectedCategory
+  ) {
+    throw new Error(
+      `${description} contains an invalid place.`,
+    );
+  }
+
+  if (!hasImage(place)) {
+    throw new Error(
+      `${description}: "${place.title}" is missing its Pixabay image.`,
+    );
+  }
+}
+
+function validateStageFeed(
+  stage: ExploreStage,
+  feed: ExploreAPIResult['feed'],
+): asserts feed is NonNullable<ExploreAPIResult['feed']> {
+  if (!feed) {
+    throw new Error('The Explore API returned no feed.');
+  }
+
+  if (
+    !Array.isArray(feed.dailyRecs) ||
+    !Array.isArray(feed.sections)
+  ) {
+    throw new Error('The Explore API returned an invalid feed.');
+  }
+
+  if (stage === 'initial') {
+    if (feed.dailyRecs.length !== DAILY_REC_COUNT) {
+      throw new Error(
+        `Daily Recs generation was incomplete: expected ${DAILY_REC_COUNT}, received ${feed.dailyRecs.length}.`,
+      );
+    }
+
+    const expectedCounts: Record<Category, number> = {
+      Travel: 5,
+      Food: 5,
+      'Hang Out': 5,
+    };
+
+    for (const category of CATEGORIES) {
+      const categoryRecs = feed.dailyRecs.filter(
+        (rec) => rec.category === category,
+      );
+
+      if (categoryRecs.length !== expectedCounts[category]) {
+        throw new Error(
+          `Daily Recs generation was incomplete for ${category}: expected 5, received ${categoryRecs.length}.`,
+        );
+      }
+
+      categoryRecs.forEach((rec) => {
+        validatePlace(
+          rec,
+          category,
+          `${category} Daily Recs`,
+        );
+
+        if (
+          typeof rec.action !== 'string' ||
+          !rec.action.trim()
+        ) {
+          throw new Error(
+            `${rec.title} is missing its Daily Recs action.`,
+          );
+        }
+      });
+    }
+  } else if (feed.dailyRecs.length !== 0) {
+    throw new Error(
+      `The ${stage} stage must not return duplicate Daily Recs.`,
+    );
+  }
+
+  const expectedIds = STAGE_SECTION_IDS[stage];
+
+  for (const expectedId of expectedIds) {
+    const matches = feed.sections.filter(
+      (section) => section.id === expectedId,
+    );
+
+    if (matches.length !== 1) {
+      throw new Error(
+        `${stage} generation is missing or duplicated the section "${expectedId}".`,
+      );
+    }
+
+    const section = matches[0];
+
+    if (!Array.isArray(section.places)) {
+      throw new Error(
+        `Section "${expectedId}" has an invalid places list.`,
+      );
+    }
+
+    if (section.places.length !== PLACES_PER_SECTION) {
+      throw new Error(
+        `Section "${expectedId}" is incomplete: expected ${PLACES_PER_SECTION} places, received ${section.places.length}.`,
+      );
+    }
+
+    section.places.forEach((place) => {
+      validatePlace(
+        place,
+        section.category,
+        `Section "${expectedId}"`,
+      );
+    });
+  }
+
+  for (const section of feed.sections) {
+    if (!expectedIds.includes(section.id)) {
+      throw new Error(
+        `The ${stage} stage returned an unexpected section "${section.id}".`,
+      );
+    }
+  }
+}
 
 async function requestExploreStage(
   onboarding: ExploreOnboardingData,
   homeCity: string | null | undefined,
   homeCountry: string | null | undefined,
-  stage: 'initial' | 'additional',
+  stage: ExploreStage,
 ): Promise<GeneratedExploreFeed> {
   const response = await fetch(EXPLORE_API_URL, {
     method: 'POST',
@@ -140,24 +273,26 @@ async function requestExploreStage(
     );
   }
 
-  if (!response.ok || !result.feed) {
+  if (!response.ok) {
     throw new Error(
       result.error ||
         `Explore API request failed (${response.status}).`,
     );
   }
 
-  if (
-    !Array.isArray(result.feed.dailyRecs) ||
-    !Array.isArray(result.feed.sections)
-  ) {
-    throw new Error('Invalid Explore feed returned by the API.');
+  if (result.stage && result.stage !== stage) {
+    throw new Error(
+      `Explore API returned the wrong stage. Expected "${stage}", received "${result.stage}".`,
+    );
   }
+
+  validateStageFeed(stage, result.feed);
 
   return {
     dailyRecs: result.feed.dailyRecs,
     sections: result.feed.sections,
-    generatedAt: result.generatedAt ?? new Date().toISOString(),
+    generatedAt:
+      result.generatedAt ?? new Date().toISOString(),
     complete: false,
   };
 }
@@ -175,6 +310,19 @@ export function generateExploreInitialFeed(
   );
 }
 
+export function generateExploreNearYouFeed(
+  onboarding: ExploreOnboardingData,
+  homeCity?: string | null,
+  homeCountry?: string | null,
+): Promise<GeneratedExploreFeed> {
+  return requestExploreStage(
+    onboarding,
+    homeCity,
+    homeCountry,
+    'nearYou',
+  );
+}
+
 export function generateExploreAdditionalFeed(
   onboarding: ExploreOnboardingData,
   homeCity?: string | null,
@@ -188,17 +336,40 @@ export function generateExploreAdditionalFeed(
   );
 }
 
+export function mergeGeneratedExploreFeeds(
+  ...feeds: GeneratedExploreFeed[]
+): GeneratedExploreFeed {
+  const dailyRecs = new Map<string, GeneratedDailyRec>();
+  const sections = new Map<string, GeneratedSection>();
+
+  for (const feed of feeds) {
+    for (const rec of feed.dailyRecs) {
+      dailyRecs.set(rec.id, rec);
+    }
+
+    for (const section of feed.sections) {
+      sections.set(section.id, section);
+    }
+  }
+
+  return {
+    dailyRecs: [...dailyRecs.values()],
+    sections: [...sections.values()],
+    generatedAt: new Date().toISOString(),
+    complete: false,
+  };
+}
+
 function toDailyRec(
   place: GeneratedPlace & {
     action?: string;
-    flightTime?: string;
-    stay?: string;
   },
 ): DailyRec {
   return {
     title: place.title,
     detail: place.detail,
     action: place.action ?? 'Start Planning',
+    developer: place.developer,
     image: place.imageUrl
       ? { uri: place.imageUrl }
       : undefined,
@@ -212,6 +383,8 @@ function toDailyRec(
       bestTime: place.bestTime,
       flightTime: place.flightTime,
       stay: place.stay,
+      flightTimeLabel: place.flightTimeLabel,
+      stayLabel: place.stayLabel,
       highlights: place.highlights,
       imageUrl: place.imageUrl ?? undefined,
       photographer: place.photographer ?? undefined,
@@ -225,51 +398,40 @@ function createCategorySections(
   category: Category,
   generatedSections: GeneratedSection[],
 ): ExploreSection[] {
-  // Keep the original section containers and their original order.
-  const sections: ExploreSection[] = EXPLORE_SECTIONS[category].map(
-    (section) => ({
+  /*
+   * Keep every locally defined section container.
+   * Start with empty places so old static sample content
+   * cannot be mistaken for generated recommendations.
+   */
+
+  const sections: ExploreSection[] =
+    EXPLORE_SECTIONS[category].map((section) => ({
       ...section,
       category,
       places: [],
-    }),
-  );
+    }));
 
   for (const generatedSection of generatedSections) {
-    const target = AI_SECTION_TARGETS[generatedSection.id];
-
-    // Never create a new heading from an AI-generated title.
-    if (!target || target.category !== category) {
-      console.warn(
-        'Ignoring unsupported Explore section:',
-        generatedSection.id,
-      );
+    if (generatedSection.category !== category) {
       continue;
     }
 
     const targetIndex = sections.findIndex(
-      (section) => section.title === target.title,
+      (section) => section.id === generatedSection.id,
     );
 
     if (targetIndex === -1) {
-      console.warn(
-        'Existing Explore section was not found:',
-        target.title,
-      );
       continue;
     }
 
-    const existingSection = sections[targetIndex];
-
-    const places = generatedSection.places
-      .filter((place) => place.category === category)
-      .map((place) => toDailyRec(place));
-
     sections[targetIndex] = {
-      ...existingSection,
-      places: [
-        ...(existingSection.places ?? []),
-        ...places,
-      ],
+      ...sections[targetIndex],
+      title: generatedSection.title,
+      subtitle: generatedSection.subtitle,
+      refine: generatedSection.refine,
+      places: generatedSection.places.map((place) =>
+        toDailyRec(place),
+      ),
     };
   }
 
@@ -281,13 +443,7 @@ export function mapGeneratedContent(
 ): Partial<Record<Category, ExploreContent>> {
   const result: Partial<Record<Category, ExploreContent>> = {};
 
-  const categories: Category[] = [
-    'Travel',
-    'Food',
-    'Hang Out',
-  ];
-
-  for (const category of categories) {
+  for (const category of CATEGORIES) {
     const categoryRecs = generatedFeed.dailyRecs
       .filter((rec) => rec.category === category)
       .map((rec) => toDailyRec(rec));

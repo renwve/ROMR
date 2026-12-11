@@ -1,3 +1,4 @@
+
 import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -10,6 +11,12 @@ import { WHY_THIS_IS_FOR_YOU } from './romieHeadings';
 
 const WHY_LINE_HEIGHT = 18;
 
+type FactContent = {
+  value: string;
+  label: string;
+  icon: number;
+};
+
 export function Roverview({
   page,
   play,
@@ -19,18 +26,50 @@ export function Roverview({
 }) {
   const romie = useRomieGlow(play);
 
-  const local = page.roverview !== undefined;
+  const isFood = page.roverview === 'Food';
+  const isHangout = page.roverview === 'Hangout';
 
-  const stayIcon =
-    page.roverview === 'Food'
+  const firstFact: FactContent = {
+    value: page.bestTime ?? '',
+    label: isHangout
+      ? 'Best time to go'
+      : 'Best time to visit',
+    icon: require('@/assets/icons/calendar-dots.svg'),
+  };
+
+  const secondFact: FactContent = {
+    value: page.flightTime ?? '',
+    label: isFood
+      ? 'Typical wait'
+      : isHangout
+        ? 'Typical duration'
+        : page.travelLabel ?? 'Est. Flight time',
+    icon: isFood
       ? require('@/assets/icons/stool.svg')
-      : page.roverview === 'Hangout'
+      : isHangout
         ? require('@/assets/icons/clock.svg')
-        : require('@/assets/icons/bed.svg');
+        : require('@/assets/icons/airplane-in-flight-24.svg'),
+  };
 
-  const hasFacts = Boolean(
-    page.bestTime || page.flightTime || page.stay,
-  );
+  const thirdFact: FactContent = {
+    value: page.stay ?? '',
+    label: isFood
+      ? 'Dining time'
+      : isHangout
+        ? 'Ideal group size'
+        : 'Typical Stay',
+    icon: isFood
+      ? require('@/assets/icons/clock.svg')
+: isHangout
+  ? require('@/assets/icons/clock.svg')
+  : require('@/assets/icons/bed.svg'),
+  };
+
+  const facts = [
+    firstFact,
+    secondFact,
+    thirdFact,
+  ].filter((fact) => Boolean(fact.value.trim()));
 
   return (
     <RomieCard romie={romie} style={styles.card}>
@@ -51,56 +90,25 @@ export function Roverview({
         />
       </View>
 
-      {hasFacts ? (
+      {facts.length > 0 ? (
         <>
           <View style={styles.divider} />
 
           <View style={styles.facts}>
-            {page.bestTime ? (
+            {facts.map((fact, index) => (
               <Fact
+                key={`${fact.label}-${index}`}
                 icon={
                   <Image
-                    source={require('@/assets/icons/calendar-dots.svg')}
+                    source={fact.icon}
                     style={styles.icon}
+                    contentFit="contain"
                   />
                 }
-                value={page.bestTime}
-                label="Best time to visit"
+                value={fact.value}
+                label={fact.label}
               />
-            ) : null}
-
-            {page.flightTime ? (
-              <Fact
-                icon={
-                  local ? (
-                    <Image
-                      source={require('@/assets/icons/car-simple.svg')}
-                      style={styles.icon}
-                    />
-                  ) : (
-                    <Image
-                      source={require('@/assets/icons/airplane-in-flight-24.svg')}
-                      style={[styles.icon, styles.plane]}
-                    />
-                  )
-                }
-                value={page.flightTime}
-                label={page.travelLabel ?? 'Est. Flight time'}
-              />
-            ) : null}
-
-            {page.stay ? (
-              <Fact
-                icon={
-                  <Image
-                    source={stayIcon}
-                    style={styles.icon}
-                  />
-                }
-                value={page.stay}
-                label="Typical Stay"
-              />
-            ) : null}
+            ))}
           </View>
         </>
       ) : null}
@@ -174,9 +182,6 @@ const styles = StyleSheet.create({
   icon: {
     width: 24,
     height: 24,
-  },
-  plane: {
-    transform: [{ rotate: '-20deg' }],
   },
   factText: {
     alignItems: 'center',

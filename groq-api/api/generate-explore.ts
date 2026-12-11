@@ -1463,36 +1463,122 @@ async function searchPixabay(
   return image;
 }
 
+
+function getImageFallbackQueries(place: ExplorePlace): string[] {
+  const title = place.title.trim();
+  const location = place.location.trim();
+  const normalizedTitle = title.toLowerCase();
+
+  const queries = [
+    place.imageQuery ?? '',
+    `${title} ${location}`,
+  ];
+
+  // Music-related experiences.
+  if (
+    normalizedTitle.includes('jazz') ||
+    normalizedTitle.includes('music') ||
+    normalizedTitle.includes('concert')
+  ) {
+    queries.push(
+      `${location} jazz music`,
+      `${location} live music musicians`,
+      `${location} music performance`,
+    );
+  }
+
+  // Art-related experiences.
+  if (
+    normalizedTitle.includes('canvas') ||
+    normalizedTitle.includes('art') ||
+    normalizedTitle.includes('painting') ||
+    normalizedTitle.includes('workshop')
+  ) {
+    queries.push(
+      `${location} art painting`,
+      `${location} art gallery`,
+      `${location} creative art workshop`,
+    );
+  }
+
+  // Food-related recommendations.
+  if (place.category === 'Food') {
+    queries.push(
+      `${title} food`,
+      `${location} local food`,
+      `${location} restaurant food`,
+    );
+  }
+
+  // Travel-related recommendations.
+  if (place.category === 'Travel') {
+    queries.push(
+      `${title} ${location} landmark`,
+      `${location} scenic landscape`,
+      `${location} travel destination`,
+    );
+  }
+
+  // General Hang Out recommendations.
+  if (place.category === 'Hang Out') {
+    queries.push(
+      `${title} ${location} experience`,
+      `${location} attractions`,
+      `${location} things to do`,
+    );
+  }
+
+  // Remove empty and duplicate queries.
+  return [
+    ...new Set(
+      queries
+        .map(normalizeImageQuery)
+        .filter(Boolean)
+        .map((query) => query.trim()),
+    ),
+  ];
+}
+
 async function getPixabayImage(
   place: ExplorePlace,
 ): Promise<PixabayImage> {
-  const primaryQuery = normalizeImageQuery(
-    place.imageQuery ??
-      `${place.title} ${place.location}`,
-  );
+  const queries = getImageFallbackQueries(place);
 
-  const secondaryQuery = normalizeImageQuery(
-    `${place.title} ${place.location}`,
-  );
+  for (const query of queries) {
+    try {
+      console.log('[Explore] Trying Pixabay image query:', {
+        place: place.title,
+        query,
+      });
 
-  const primaryImage = await searchPixabay(primaryQuery);
+      const image = await searchPixabay(query);
 
-  if (primaryImage) return primaryImage;
+      if (image?.imageUrl) {
+        console.log('[Explore] Pixabay image found:', {
+          place: place.title,
+          query,
+          imageUrl: image.imageUrl,
+        });
 
-  if (
-    secondaryQuery.toLowerCase() !==
-    primaryQuery.toLowerCase()
-  ) {
-    const secondaryImage =
-      await searchPixabay(secondaryQuery);
-
-    if (secondaryImage) return secondaryImage;
+        return image;
+      }
+    } catch (error) {
+      console.error('[Explore] Pixabay query failed:', {
+        place: place.title,
+        query,
+        error:
+          error instanceof Error
+            ? error.message
+            : error,
+      });
+    }
   }
 
   throw new Error(
-    `Pixabay could not find a suitable image for "${place.title}" (${place.location}).`,
+    `Pixabay could not find a suitable image for "${place.title}" (${place.location}). Tried ${queries.length} different image searches: ${queries.join('; ')}.`,
   );
 }
+
 
 async function attachImages(
   feed: ExploreFeed,

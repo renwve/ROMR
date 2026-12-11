@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 
@@ -15,7 +15,6 @@ import { colors } from '@/constants/theme';
 
 import {
   CATEGORIES,
-  EXPLORE_CONTENT,
   type Category,
   type ExploreContent,
 } from '@/features/explore/content';
@@ -27,19 +26,29 @@ import { useOnboarding } from '@/features/onboarding/OnboardingContext';
 
 import {
   generateExploreInitialFeed,
+  generateExploreNearYouFeed,
   generateExploreAdditionalFeed,
   mapGeneratedContent,
+  mergeGeneratedExploreFeeds,
   type GeneratedExploreFeed,
+  type ExploreOnboardingData,
 } from '@/services/ai/explore';
 
 const PAGE_BUILD_STAGGER_MS = 300;
 
-const EXPLORE_CACHE_KEY = '@romr_generated_explore_v6';
+const EXPLORE_CACHE_KEY = '@romr_generated_explore_v16';
 
 const CATEGORY_ICONS: Record<Category, number> = {
   Travel: require('@/assets/icons/airplane-in-flight.svg'),
   Food: require('@/assets/icons/ice-cream.svg'),
   'Hang Out': require('@/assets/icons/air-traffic-control.svg'),
+};
+
+const EMPTY_FEED: GeneratedExploreFeed = {
+  dailyRecs: [],
+  sections: [],
+  generatedAt: '',
+  complete: false,
 };
 
 function isValidExploreFeed(
@@ -49,11 +58,84 @@ function isValidExploreFeed(
 
   const feed = value as Partial<GeneratedExploreFeed>;
 
+  if (
+    feed.complete !== true ||
+    !Array.isArray(feed.dailyRecs) ||
+    !Array.isArray(feed.sections) ||
+    typeof feed.generatedAt !== 'string'
+  ) {
+    return false;
+  }
+
+  if (feed.dailyRecs.length !== 15) {
+    return false;
+  }
+
+  const expectedSections = [
+    'travel-newly-discovered',
+    'food-just-opened',
+    'hangout-just-opened',
+    'travel-near-you',
+    'food-near-you',
+    'hangout-near-you',
+    'travel-memorable-getaways',
+    'food-unforgettable-meals',
+    'hangout-relaxing-spaces',
+    'travel-dev-picks',
+    'food-dev-picks',
+    'hangout-dev-picks',
+  ];
+
+  for (const id of expectedSections) {
+    const section = feed.sections.find(
+      (item) => item.id === id,
+    );
+
+    if (
+      !section ||
+      !Array.isArray(section.places) ||
+      section.places.length !== 3
+    ) {
+      return false;
+    }
+
+    if (
+      section.places.some(
+        (place) =>
+          typeof place.imageUrl !== 'string' ||
+          !place.imageUrl.trim(),
+      )
+    ) {
+      return false;
+    }
+  }
+
+  if (
+    feed.dailyRecs.some(
+      (rec) =>
+        typeof rec.imageUrl !== 'string' ||
+        !rec.imageUrl.trim(),
+    )
+  ) {
+    return false;
+  }
+
+  const categoryCounts: Record<Category, number> = {
+    Travel: 0,
+    Food: 0,
+    'Hang Out': 0,
+  };
+
+  for (const rec of feed.dailyRecs) {
+    if (rec.category in categoryCounts) {
+      categoryCounts[rec.category as Category] += 1;
+    }
+  }
+
   return (
-    Array.isArray(feed.dailyRecs) &&
-    Array.isArray(feed.sections) &&
-    typeof feed.generatedAt === 'string' &&
-    feed.complete === true
+    categoryCounts.Travel === 5 &&
+    categoryCounts.Food === 5 &&
+    categoryCounts['Hang Out'] === 5
   );
 }
 
@@ -71,9 +153,13 @@ export default function ExploreScreen() {
     CATEGORIES[0],
   ]);
 
+  /*
+   * Start with all locally defined section containers,
+   * but no static/sample recommendations.
+   */
   const [generatedContent, setGeneratedContent] = useState<
-    Partial<Record<Category, ExploreContent>> | null
-  >(null);
+    Partial<Record<Category, ExploreContent>>
+  >(() => mapGeneratedContent(EMPTY_FEED));
 
   const onboardingKey = JSON.stringify({
     destinations: onboarding.destinations ?? [],
@@ -100,12 +186,12 @@ export default function ExploreScreen() {
     return () => timers.forEach(clearTimeout);
   }, []);
 
-  // Generate the Explore feed progressively.
+  // Generate all three Explore batches.
   useEffect(() => {
     let cancelled = false;
 
     const loadExplore = async () => {
-      setGeneratedContent(null);
+      setGeneratedContent(mapGeneratedContent(EMPTY_FEED));
 
       try {
         const preferences = JSON.parse(onboardingKey);
@@ -113,7 +199,9 @@ export default function ExploreScreen() {
         let homeCity: string | undefined;
         let homeCountry: string | undefined;
 
-        // Resolve the home location before requesting recommendations.
+        /*
+         * Resolve the user's home location.
+         */
         if (
           preferences.location === 'granted' &&
           preferences.latitude != null &&
@@ -158,7 +246,9 @@ export default function ExploreScreen() {
         const cacheKey =
           `${EXPLORE_CACHE_KEY}:${cacheIdentity}`;
 
-        // Use only a completed feed from the new cache version.
+        /*
+         * Only load a fully generated, fully imaged cache.
+         */
         const cached = await AsyncStorage.getItem(cacheKey);
 
         if (cancelled) return;
@@ -172,6 +262,10 @@ export default function ExploreScreen() {
                 mapGeneratedContent(parsed),
               );
 
+              console.log(
+                'ROMR: loaded complete Explore feed from cache',
+              );
+
               return;
             }
 
@@ -181,7 +275,7 @@ export default function ExploreScreen() {
           }
         }
 
-        const onboardingData = {
+        const onboardingData: ExploreOnboardingData = {
           destinations: preferences.destinations ?? [],
           travelScope:
             preferences.travelScope ?? 'International',
@@ -191,85 +285,147 @@ export default function ExploreScreen() {
 
         /*
          * REQUEST 1:
-         * Daily Recommendations + first discovery section
-         * for Travel, Food, and Hang Out.
          *
-         * Images are attached by the backend before it returns.
+         * 15 Daily Recs:
+         * - 5 Travel
+         * - 5 Food
+         * - 5 Hang Out
+         *
+         * Plus:
+         * - Travel Newly Discovered
+         * - Food Just Opened
+         * - Hang Out Just Opened
          */
-        console.log('ROMR: starting initial Explore generation');
 
-        const initialFeed = await generateExploreInitialFeed(
-          onboardingData,
-          homeCity,
-          homeCountry,
+        console.log(
+          'ROMR: starting initial Explore generation',
         );
+
+        const initialFeed =
+          await generateExploreInitialFeed(
+            onboardingData,
+            homeCity,
+            homeCountry,
+          );
 
         if (cancelled) return;
 
-        // Display the first batch immediately.
+        let combinedFeed = initialFeed;
+
         setGeneratedContent(
-          mapGeneratedContent(initialFeed),
+          mapGeneratedContent(combinedFeed),
         );
 
-        console.log('ROMR: initial Explore batch displayed');
+        console.log(
+          'ROMR: initial batch generated and displayed',
+        );
 
         /*
          * REQUEST 2:
-         * Near You + the final discovery section
-         * for all three categories.
          *
-         * The first batch remains visible while this runs.
+         * - Travel Near You
+         * - Food Near You
+         * - Hang Out Near You
          */
-        console.log('ROMR: generating additional Explore sections');
 
-        try {
-          const additionalFeed =
-            await generateExploreAdditionalFeed(
-              onboardingData,
-              homeCity,
-              homeCountry,
-            );
+        console.log(
+          'ROMR: starting Near You generation',
+        );
 
-          if (cancelled) return;
-
-          // Combine the two API responses without duplicating Daily Recs.
-          const completeFeed: GeneratedExploreFeed = {
-            dailyRecs: initialFeed.dailyRecs,
-            sections: [
-              ...initialFeed.sections,
-              ...additionalFeed.sections,
-            ],
-            generatedAt: additionalFeed.generatedAt,
-            complete: true,
-          };
-
-          // Replace the initial content with the complete mapped feed.
-          setGeneratedContent(
-            mapGeneratedContent(completeFeed),
+        const nearYouFeed =
+          await generateExploreNearYouFeed(
+            onboardingData,
+            homeCity,
+            homeCountry,
           );
 
-          // Cache only after both stages have succeeded.
-          await AsyncStorage.setItem(
-            cacheKey,
-            JSON.stringify(completeFeed),
+        if (cancelled) return;
+
+        combinedFeed = mergeGeneratedExploreFeeds(
+          combinedFeed,
+          nearYouFeed,
+        );
+
+        setGeneratedContent(
+          mapGeneratedContent(combinedFeed),
+        );
+
+        console.log(
+          'ROMR: all Near You sections generated and displayed',
+        );
+
+        /*
+         * REQUEST 3:
+         *
+         * - Travel Memorable Getaways
+         * - Food Unforgettable Meals
+         * - Hang Out Relaxing Spaces
+         *
+         * Plus all three hard-coded Dev Picks sections,
+         * with their Pixabay images attached by the backend.
+         */
+
+        console.log(
+          'ROMR: starting additional sections and Dev Picks generation',
+        );
+
+        const additionalFeed =
+          await generateExploreAdditionalFeed(
+            onboardingData,
+            homeCity,
+            homeCountry,
           );
 
-          console.log('ROMR: complete Explore feed cached');
-        } catch (error) {
-          // Keep the initial batch visible if the second request fails.
-          console.error(
-            'ROMR could not load the additional Explore sections:',
-            error,
+        if (cancelled) return;
+
+        combinedFeed = mergeGeneratedExploreFeeds(
+          combinedFeed,
+          additionalFeed,
+        );
+
+        const completeFeed: GeneratedExploreFeed = {
+          ...combinedFeed,
+          generatedAt: new Date().toISOString(),
+          complete: true,
+        };
+
+        /*
+         * Verify the entire feed before caching it.
+         */
+        if (!isValidExploreFeed(completeFeed)) {
+          throw new Error(
+            'The final Explore feed is incomplete or is missing images.',
           );
         }
+
+        setGeneratedContent(
+          mapGeneratedContent(completeFeed),
+        );
+
+        await AsyncStorage.setItem(
+          cacheKey,
+          JSON.stringify(completeFeed),
+        );
+
+        console.log(
+          'ROMR: all Explore categories, sections, Daily Recs, Dev Picks, and images generated successfully',
+        );
       } catch (error) {
         console.error(
-          'Could not generate the initial Explore feed:',
+          'ROMR Explore generation failed:',
           error,
         );
 
         if (!cancelled) {
-          setGeneratedContent(null);
+          const message =
+            error instanceof Error
+              ? error.message
+              : 'Explore generation failed.';
+
+          Alert.alert(
+            'Explore could not finish loading',
+            message,
+          );
         }
       }
     };
@@ -317,18 +473,21 @@ export default function ExploreScreen() {
           />
 
           <View style={styles.fill}>
-            {CATEGORIES.map((option) => (
-              <ExploreFeed
-                key={option}
-                content={
-                  generatedContent?.[option] ??
-                  EXPLORE_CONTENT[option]
-                }
-                active={option === category}
-                enterFrom={enterFrom}
-                loaded={loaded.includes(option)}
-              />
-            ))}
+            {CATEGORIES.map((option) => {
+              const content = generatedContent[option];
+
+              return (
+                <ExploreFeed
+                  key={option}
+                  content={
+                    content ?? mapGeneratedContent(EMPTY_FEED)[option]!
+                  }
+                  active={option === category}
+                  enterFrom={enterFrom}
+                  loaded={loaded.includes(option)}
+                />
+              );
+            })}
           </View>
         </View>
 
