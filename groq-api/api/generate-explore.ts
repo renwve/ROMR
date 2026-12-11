@@ -98,6 +98,12 @@ type IpLocation = {
 };
 
 /* -------------------------------------------------------------------------- */
+/* GENERATION SETTINGS                                                        */
+/* -------------------------------------------------------------------------- */
+
+const MAX_GENERATION_ATTEMPTS = 3;
+
+/* -------------------------------------------------------------------------- */
 /* SECTION DEFINITIONS                                                        */
 /* -------------------------------------------------------------------------- */
 
@@ -539,7 +545,6 @@ function getVercelIpLocation(req: VercelRequest): IpLocation {
     req.headers['x-vercel-ip-country-region'],
   );
 
-  // A region is a useful fallback when Vercel cannot determine a city.
   return {
     homeCity: city || region || null,
     homeCountry: country || null,
@@ -755,7 +760,6 @@ function validateRequest(
         ? onboarding.homeCountry.trim()
         : '';
 
-  // GPS-derived location wins; IP location is only the fallback.
   const homeCity = suppliedHomeCity || ipLocation.homeCity || '';
   const homeCountry =
     suppliedHomeCountry || ipLocation.homeCountry || '';
@@ -820,8 +824,6 @@ function validateRequest(
         );
       }
 
-      // Preserve the original ID and image query. The image is
-      // deliberately reset because this place was sent for retry.
       place.id = rawPlace.id.trim();
       place.imageQuery =
         typeof rawPlace.imageQuery === 'string' &&
@@ -887,6 +889,8 @@ The category order is STRICT:
 - Positions 1-5: Travel.
 - Positions 6-10: Food.
 - Positions 11-15: Hang Out.
+
+Return exactly 15 objects. NOT 14. NOT 16. NOT 20.
 
 Every Daily Rec MUST contain:
 - id
@@ -1021,6 +1025,7 @@ Every section must contain EXACTLY 3 complete place objects.
 Every place inside a section must contain all required place fields.
 Do not return an empty places array.
 Do not return fewer than 3 places.
+Do not return more than 3 places.
 
 JSON OUTPUT FORMAT:
 
@@ -1063,7 +1068,94 @@ ALL STAGES:
 }
 
 /* -------------------------------------------------------------------------- */
-/* GROQ RESPONSE PARSING                                                       */
+/* FINAL FEED VALIDATION                                                      */
+/* -------------------------------------------------------------------------- */
+
+function validateGeneratedFeed(
+  feed: ExploreFeed,
+  stage: Stage,
+): void {
+  const expectedIds = getStageSectionIds(stage);
+  const expectedDailyCount = stage === 'initial' ? 15 : 0;
+
+  if (feed.dailyRecs.length !== expectedDailyCount) {
+    throw new Error(
+      `${stage} must contain exactly ${expectedDailyCount} Daily Recs. Received ${feed.dailyRecs.length}.`,
+    );
+  }
+
+  if (stage === 'initial') {
+    const expectedCategories: Category[] = [
+      ...Array<Category>(5).fill('Travel'),
+      ...Array<Category>(5).fill('Food'),
+      ...Array<Category>(5).fill('Hang Out'),
+    ];
+
+    for (let index = 0; index < 15; index += 1) {
+      if (
+        feed.dailyRecs[index].category !==
+        expectedCategories[index]
+      ) {
+        throw new Error(
+          `Daily Rec ${index + 1} has the wrong category. Expected ${expectedCategories[index]}.`,
+        );
+      }
+
+      if (feed.dailyRecs[index].action !== 'Start Planning') {
+        throw new Error(
+          `Daily Rec ${index + 1} is missing the required Start Planning action.`,
+        );
+      }
+    }
+  }
+
+  const expectedSectionCount =
+    expectedIds.length + (stage === 'additional' ? 3 : 0);
+
+  if (feed.sections.length !== expectedSectionCount) {
+    throw new Error(
+      `${stage} must contain exactly ${expectedSectionCount} sections. Received ${feed.sections.length}.`,
+    );
+  }
+
+  for (const id of expectedIds) {
+    const matchingSections = feed.sections.filter(
+      (section) => section.id === id,
+    );
+
+    if (matchingSections.length !== 1) {
+      throw new Error(
+        `Expected exactly one section "${id}". Received ${matchingSections.length}.`,
+      );
+    }
+
+    if (matchingSections[0].places.length !== 3) {
+      throw new Error(
+        `Section "${id}" must contain exactly 3 places. Received ${matchingSections[0].places.length}.`,
+      );
+    }
+  }
+
+  if (stage === 'additional') {
+    for (const devPick of DEV_PICKS) {
+      const matchingSections = feed.sections.filter(
+        (section) => section.id === devPick.id,
+      );
+
+      if (
+        matchingSections.length !== 1 ||
+        matchingSections[0].places.length !== 3
+      ) {
+        throw new Error(
+          `Dev Picks section "${devPick.id}" must contain exactly 3 places.`,
+        );
+      }
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* GROQ RESPONSE PARSING                                                      */
 /* -------------------------------------------------------------------------- */
 
 function parseFeed(content: string, stage: Stage): ExploreFeed {
@@ -1108,11 +1200,19 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
   const dailyRecs: ExplorePlace[] = [];
 
   if (stage === 'initial') {
-    if (rawDaily.length !== 15) {
+    if (rawDaily.length < 15) {
       throw new Error(
         `Daily Recs generation was incomplete. Expected 15 recommendations but received ${rawDaily.length}.`,
       );
     }
+
+    if (rawDaily.length > 15) {
+      console.warn(
+        `[Explore] Groq returned ${rawDaily.length} Daily Recs. Keeping exactly 15 and discarding ${rawDaily.length - 15} extras.`,
+      );
+    }
+
+    const exactDailyRecs = rawDaily.slice(0, 15);
 
     const dailyCategories: Category[] = [
       ...Array<Category>(5).fill('Travel'),
@@ -1122,7 +1222,7 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
 
     for (let index = 0; index < 15; index += 1) {
       const category = dailyCategories[index];
-      const rawPlace = rawDaily[index];
+      const rawPlace = exactDailyRecs[index];
       const validationError = getPlaceValidationError(rawPlace);
       const place = normalizePlace(rawPlace, category, index);
 
@@ -1144,8 +1244,8 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
       dailyRecs.push(place);
     }
   } else if (rawDaily.length > 0) {
-    throw new Error(
-      `The ${stage} stage unexpectedly returned Daily Recs.`,
+    console.warn(
+      `[Explore] Groq unexpectedly returned ${rawDaily.length} Daily Recs during ${stage}. Ignoring them.`,
     );
   }
 
@@ -1184,18 +1284,30 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
 
     if (
       !isRecord(rawSection) ||
-      !Array.isArray(rawSection.places) ||
-      rawSection.places.length !== 3
+      !Array.isArray(rawSection.places)
     ) {
       throw new Error(
-        `The "${definition.title}" section must contain exactly 3 places.`,
+        `The "${definition.title}" section did not contain a valid places array.`,
       );
     }
 
+    if (rawSection.places.length < 3) {
+      throw new Error(
+        `The "${definition.title}" section is incomplete. Expected 3 places but received ${rawSection.places.length}.`,
+      );
+    }
+
+    if (rawSection.places.length > 3) {
+      console.warn(
+        `[Explore] "${definition.title}" returned ${rawSection.places.length} places. Keeping exactly 3 and discarding ${rawSection.places.length - 3} extras.`,
+      );
+    }
+
+    const exactPlaces = rawSection.places.slice(0, 3);
     const places: ExplorePlace[] = [];
 
-    for (let index = 0; index < rawSection.places.length; index += 1) {
-      const rawPlace = rawSection.places[index];
+    for (let index = 0; index < 3; index += 1) {
+      const rawPlace = exactPlaces[index];
       const validationError = getPlaceValidationError(rawPlace);
       const place = normalizePlace(
         rawPlace,
@@ -1229,12 +1341,6 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
       refine: definition.refine,
       places,
     });
-  }
-
-  if (rawSections.length !== expectedIds.length) {
-    throw new Error(
-      `The ${stage} stage returned unexpected or missing sections. Expected ${expectedIds.length}, received ${rawSections.length}.`,
-    );
   }
 
   if (stage === 'additional') {
@@ -1433,6 +1539,7 @@ async function attachImages(
 
     if (cached) {
       cacheHits += 1;
+
       for (const place of group.places) {
         applyImageToPlace(place, cached);
       }
@@ -1453,7 +1560,6 @@ async function attachImages(
 
   const worker = async (): Promise<void> => {
     while (true) {
-      // Once any worker sees a 429, no worker schedules another job.
       if (rateLimited) return;
 
       const index = nextJob++;
@@ -1487,7 +1593,6 @@ async function attachImages(
           error instanceof Error ? error.message : String(error);
 
         if (message === 'PIXABAY_RATE_LIMITED') {
-          // Do not cache a rate-limit response as a genuine no-result.
           rateLimited = true;
 
           console.warn(
@@ -1497,8 +1602,6 @@ async function attachImages(
           return;
         }
 
-        // Cache ordinary failures briefly to avoid repeatedly hitting
-        // a query that is currently failing.
         cacheImage(job.query, null);
 
         console.error('[Explore] Pixabay image search error:', {
@@ -1537,74 +1640,10 @@ async function attachImages(
 }
 
 /* -------------------------------------------------------------------------- */
-/* FINAL FEED VALIDATION                                                      */
-/* -------------------------------------------------------------------------- */
-
-function validateGeneratedFeed(
-  feed: ExploreFeed,
-  stage: Stage,
-): void {
-  const expectedIds = getStageSectionIds(stage);
-
-  if (stage === 'initial' && feed.dailyRecs.length !== 15) {
-    throw new Error(
-      `Initial generation must contain 15 Daily Recs. Received ${feed.dailyRecs.length}.`,
-    );
-  }
-
-  if (stage !== 'initial' && feed.dailyRecs.length !== 0) {
-    throw new Error(
-      `The ${stage} stage must not contain Daily Recs.`,
-    );
-  }
-
-  const expectedSectionCount =
-    expectedIds.length + (stage === 'additional' ? 3 : 0);
-
-  if (feed.sections.length !== expectedSectionCount) {
-    throw new Error(
-      `The ${stage} stage must contain ${expectedSectionCount} sections. Received ${feed.sections.length}.`,
-    );
-  }
-
-  for (const id of expectedIds) {
-    const section = feed.sections.find((item) => item.id === id);
-
-    if (!section) {
-      throw new Error(
-        `The generated feed is missing section "${id}".`,
-      );
-    }
-
-    if (section.places.length !== 3) {
-      throw new Error(
-        `Section "${id}" must contain exactly 3 places.`,
-      );
-    }
-  }
-
-  if (stage === 'additional') {
-    for (const devPick of DEV_PICKS) {
-      const section = feed.sections.find(
-        (item) => item.id === devPick.id,
-      );
-
-      if (!section || section.places.length !== 3) {
-        throw new Error(
-          `The Dev Picks section "${devPick.id}" is incomplete.`,
-        );
-      }
-    }
-  }
-
-  // Missing images do not invalidate an otherwise valid feed.
-}
-
-/* -------------------------------------------------------------------------- */
 /* GROQ REQUEST                                                               */
 /* -------------------------------------------------------------------------- */
 
-async function requestGroqFeed(
+async function requestGroqFeedOnce(
   apiKey: string,
   preferences: ExploreRequest,
 ): Promise<ExploreFeed> {
@@ -1635,7 +1674,7 @@ async function requestGroqFeed(
             },
             instruction:
               stage === 'initial'
-                ? 'Generate the complete INITIAL Explore batch in this single request. Return exactly 15 fully populated Daily Rec objects in the required category order, plus all three initial sections with exactly three fully populated places each. Do not abbreviate objects or omit required fields.'
+                ? 'Generate the complete INITIAL Explore batch in this single request. Return exactly 15 fully populated Daily Rec objects in the required category order, plus all three initial sections with exactly three fully populated places each. Do not return more or fewer objects.'
                 : stage === 'nearYou'
                   ? 'Generate the complete NEAR YOU Explore batch in this single request. Return the three requested Near You sections, each containing exactly three fully populated places. Return an empty dailyRecs array. Every place must genuinely be local to the supplied home location.'
                   : 'Generate the complete ADDITIONAL Explore batch in this single request. Return the three requested additional sections, each containing exactly three fully populated places. Return an empty dailyRecs array. Do not generate Dev Picks because the backend adds them separately.',
@@ -1709,7 +1748,7 @@ async function requestGroqFeed(
     });
 
     throw new Error(
-      'Groq reached its output token limit before completing this batch. Increase the output token allowance or reduce the amount of generated content.',
+      'Groq reached its output token limit before completing this batch.',
     );
   }
 
@@ -1718,39 +1757,80 @@ async function requestGroqFeed(
     content.slice(0, 30000),
   );
 
-  try {
-    const parsedContent: unknown = JSON.parse(
-      content
-        .replace(/^```(?:json)?\s*/i, '')
-        .replace(/\s*```$/, '')
-        .trim(),
-    );
+  return parseFeed(content, stage);
+}
 
-    if (isRecord(parsedContent)) {
-      console.log('[Explore] GROQ RESPONSE DIAGNOSTIC:', {
-        stage,
-        rootKeys: Object.keys(parsedContent),
-        dailyRecsCount: Array.isArray(parsedContent.dailyRecs)
-          ? parsedContent.dailyRecs.length
-          : null,
-        sectionsCount: Array.isArray(parsedContent.sections)
-          ? parsedContent.sections.length
-          : null,
-        sectionIds: Array.isArray(parsedContent.sections)
-          ? parsedContent.sections
-              .filter(isRecord)
-              .map((section) => section.id)
-          : [],
+/**
+ * Generate, validate, and retry incomplete batches.
+ *
+ * Excess recommendations are trimmed by parseFeed.
+ * Incomplete or invalid recommendations cause another generation attempt.
+ */
+async function requestGroqFeed(
+  apiKey: string,
+  preferences: ExploreRequest,
+): Promise<ExploreFeed> {
+  let lastError: unknown;
+
+  for (
+    let attempt = 1;
+    attempt <= MAX_GENERATION_ATTEMPTS;
+    attempt += 1
+  ) {
+    try {
+      console.log('[Explore] Starting generation attempt:', {
+        stage: preferences.stage,
+        attempt,
+        maxAttempts: MAX_GENERATION_ATTEMPTS,
       });
+
+      const feed = await requestGroqFeedOnce(
+        apiKey,
+        preferences,
+      );
+
+      validateGeneratedFeed(feed, preferences.stage);
+
+      console.log('[Explore] Generation passed exact-count validation:', {
+        stage: preferences.stage,
+        attempt,
+        dailyRecs: feed.dailyRecs.length,
+        sections: feed.sections.map((section) => ({
+          id: section.id,
+          places: section.places.length,
+        })),
+      });
+
+      return feed;
+    } catch (error) {
+      lastError = error;
+
+      const message =
+        error instanceof Error ? error.message : String(error);
+
+      console.error('[Explore] Generation attempt failed:', {
+        stage: preferences.stage,
+        attempt,
+        maxAttempts: MAX_GENERATION_ATTEMPTS,
+        error: message,
+      });
+
+      if (attempt < MAX_GENERATION_ATTEMPTS) {
+        console.warn(
+          `[Explore] Retrying generation. Attempt ${attempt + 1} of ${MAX_GENERATION_ATTEMPTS}.`,
+        );
+      }
     }
-  } catch (error) {
-    console.error(
-      '[Explore] Could not inspect Groq content as JSON:',
-      error,
-    );
   }
 
-  return parseFeed(content, stage);
+  const finalMessage =
+    lastError instanceof Error
+      ? lastError.message
+      : 'The AI could not generate a complete Explore feed.';
+
+  throw new Error(
+    `Explore generation failed after ${MAX_GENERATION_ATTEMPTS} attempts. ${finalMessage}`,
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1782,10 +1862,7 @@ export default async function handler(
   }
 
   try {
-    // Resolve the Vercel-provided approximate location first.
     const ipLocation = getVercelIpLocation(req);
-
-    // validateRequest prioritizes GPS-derived request values over IP.
     const preferences = validateRequest(req.body, ipLocation);
 
     const apiKey = process.env.GROQ_API_KEY;
@@ -1804,12 +1881,19 @@ export default async function handler(
     }
 
     const body = isRecord(req.body) ? req.body : {};
+    const onboarding = isRecord(body.onboarding)
+      ? body.onboarding
+      : body;
 
     const requestHasLocation =
       (typeof body.homeCity === 'string' &&
         !!body.homeCity.trim()) ||
       (typeof body.homeCountry === 'string' &&
-        !!body.homeCountry.trim());
+        !!body.homeCountry.trim()) ||
+      (typeof onboarding.homeCity === 'string' &&
+        !!onboarding.homeCity.trim()) ||
+      (typeof onboarding.homeCountry === 'string' &&
+        !!onboarding.homeCountry.trim());
 
     const ipHasLocation =
       !!ipLocation.homeCity || !!ipLocation.homeCountry;
@@ -1831,14 +1915,8 @@ export default async function handler(
 
     const feed = await requestGroqFeed(apiKey, preferences);
 
-    if (
-      preferences.stage === 'initial' &&
-      feed.dailyRecs.length !== 15
-    ) {
-      throw new Error(
-        'Initial generation did not produce all 15 Daily Recs.',
-      );
-    }
+    // Final exact-count validation before image processing and response.
+    validateGeneratedFeed(feed, preferences.stage);
 
     const newPlaces = [
       ...feed.dailyRecs,
@@ -1848,7 +1926,8 @@ export default async function handler(
     let imageUpdates: ExplorePlace[] = [];
 
     if (preferences.stage === 'initial') {
-      // 24 places total; maximum 17 new image searches.
+      // 15 Daily Recs + 9 section places = 24 places.
+      // Maximum 17 new image searches.
       await attachImages(newPlaces, 17);
     } else if (preferences.stage === 'nearYou') {
       // Up to 7 pending places plus 9 new places.
@@ -1857,8 +1936,6 @@ export default async function handler(
         16,
       );
 
-      // Return successfully attached pending images so the client
-      // can update the corresponding original feed items.
       imageUpdates = preferences.pendingPlaces
         .filter(
           (place) =>
@@ -1867,8 +1944,18 @@ export default async function handler(
         )
         .map((place) => ({ ...place }));
     } else {
-      // 9 generated places plus 9 Dev Picks.
+      // 9 generated places + 9 Dev Picks.
       await attachImages(newPlaces, 18);
+
+      // Dev Picks are included in feed.sections, so include their
+      // places in the image attachment process as well.
+      const devPickPlaces = feed.sections
+        .filter((section) =>
+          DEV_PICKS.some((pick) => pick.id === section.id),
+        )
+        .flatMap((section) => section.places);
+
+      await attachImages(devPickPlaces, 18);
     }
 
     validateGeneratedFeed(feed, preferences.stage);
@@ -1908,10 +1995,9 @@ export default async function handler(
         ? error.message
         : 'Something went wrong generating Explore.';
 
-    // A missing location is a client-side availability issue,
-    // not a server failure.
     if (
-      message.includes('home location could not be determined')
+      message.toLowerCase().includes('approximate location') ||
+      message.toLowerCase().includes('home location could not be determined')
     ) {
       return res.status(422).json({ error: message });
     }
