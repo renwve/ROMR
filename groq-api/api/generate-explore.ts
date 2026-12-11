@@ -29,10 +29,19 @@ type ExplorePlace = {
   why: string;
   bestTime: string;
   highlights: string[];
-  imageQuery?: string;
-  action?: string;
+
+  // The second and third facts change meaning by category.
+  // Travel: estimated travel time / typical stay.
+  // Food: estimated waiting time / average cost.
+  // Hang Out: recommended duration / average cost.
   flightTime?: string;
   stay?: string;
+  flightTimeLabel?: string;
+  stayLabel?: string;
+
+  imageQuery?: string;
+  action?: string;
+
   imageUrl?: string | null;
   photographer?: string | null;
   photographerUrl?: string | null;
@@ -163,8 +172,6 @@ type PixabayPhoto = {
 
 type PixabaySearchResult = {
   hits?: PixabayPhoto[];
-  total?: number;
-  totalHits?: number;
 };
 
 type PixabayImage = {
@@ -187,16 +194,6 @@ type GroqResponse = {
   };
 };
 
-/**
- * Pixabay recommends caching API results.
- *
- * Successful image searches are cached for 24 hours.
- * Empty searches are cached for 15 minutes.
- *
- * This is an in-memory cache. It is reused while the same
- * server instance remains warm, but is not a permanent
- * cross-instance cache.
- */
 const IMAGE_CACHE_TTL = 24 * 60 * 60 * 1000;
 const EMPTY_CACHE_TTL = 15 * 60 * 1000;
 
@@ -213,9 +210,7 @@ function getCachedImage(
 ): PixabayImage | null | undefined {
   const cached = imageCache.get(query);
 
-  if (!cached) {
-    return undefined;
-  }
+  if (!cached) return undefined;
 
   if (cached.expiresAt <= Date.now()) {
     imageCache.delete(query);
@@ -238,9 +233,7 @@ function cacheImage(
 }
 
 function normalizeList(value: unknown): string[] {
-  if (typeof value === 'string') {
-    return [value];
-  }
+  if (typeof value === 'string') return [value];
 
   if (Array.isArray(value)) {
     return value.filter(
@@ -354,9 +347,7 @@ function isRecord(
 }
 
 function normalizeCategory(value: unknown): Category | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
+  if (typeof value !== 'string') return null;
 
   const normalized = value.trim().toLowerCase();
 
@@ -374,14 +365,33 @@ function normalizeCategory(value: unknown): Category | null {
   return null;
 }
 
+function getCategoryFactLabels(category: Category) {
+  if (category === 'Food') {
+    return {
+      second: 'Wait time',
+      third: 'Average cost',
+    };
+  }
+
+  if (category === 'Hang Out') {
+    return {
+      second: 'Recommended duration',
+      third: 'Average cost',
+    };
+  }
+
+  return {
+    second: 'Est. Flight time',
+    third: 'Typical Stay',
+  };
+}
+
 function normalizePlace(
   value: unknown,
   category: Category,
   index: number,
 ): ExplorePlace | null {
-  if (!isRecord(value)) {
-    return null;
-  }
+  if (!isRecord(value)) return null;
 
   const title =
     typeof value.title === 'string'
@@ -393,9 +403,7 @@ function normalizePlace(
       ? value.location.trim()
       : '';
 
-  if (!title || !location) {
-    return null;
-  }
+  if (!title || !location) return null;
 
   const highlights = Array.isArray(value.highlights)
     ? value.highlights.filter(
@@ -408,6 +416,8 @@ function normalizePlace(
     `${category.toLowerCase().replace(/\s+/g, '-')}-${index}-${title
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')}`;
+
+  const labels = getCategoryFactLabels(category);
 
   const normalized: ExplorePlace = {
     id:
@@ -441,7 +451,7 @@ function normalizePlace(
       typeof value.bestTime === 'string' &&
       value.bestTime.trim()
         ? value.bestTime.trim()
-        : 'Check the local seasonal conditions.',
+        : 'Check the local conditions.',
 
     highlights,
 
@@ -450,18 +460,32 @@ function normalizePlace(
       value.imageQuery.trim()
         ? value.imageQuery.trim()
         : `${title}, ${location}`,
+
+    flightTime:
+      typeof value.flightTime === 'string'
+        ? value.flightTime.trim()
+        : '',
+
+    stay:
+      typeof value.stay === 'string'
+        ? value.stay.trim()
+        : '',
+
+    flightTimeLabel:
+      typeof value.flightTimeLabel === 'string' &&
+      value.flightTimeLabel.trim()
+        ? value.flightTimeLabel.trim()
+        : labels.second,
+
+    stayLabel:
+      typeof value.stayLabel === 'string' &&
+      value.stayLabel.trim()
+        ? value.stayLabel.trim()
+        : labels.third,
   };
 
   if (typeof value.action === 'string') {
     normalized.action = value.action;
-  }
-
-  if (typeof value.flightTime === 'string') {
-    normalized.flightTime = value.flightTime;
-  }
-
-  if (typeof value.stay === 'string') {
-    normalized.stay = value.stay;
   }
 
   return normalized;
@@ -546,6 +570,37 @@ CATEGORY RULES:
 - Every place in a section must belong to that section's category.
 - Never create a new category or section ID.
 
+CATEGORY-SPECIFIC OVERVIEW FACTS:
+
+TRAVEL:
+- bestTime: best season or months to visit.
+- flightTime: realistic estimated travel or flight time from the supplied home city when possible. If the place is local, provide a short driving or transit estimate instead.
+- flightTimeLabel: use "Est. Flight time" for flights or "Est. Travel time" for local journeys.
+- stay: typical recommended length of stay, such as "2-3 days".
+- stayLabel: "Typical Stay".
+
+FOOD:
+- bestTime: a useful time to visit or dine, such as "Breakfast", "Lunch", "Evenings", or a time range.
+- flightTime: estimated waiting time for a table or food. Do not claim live wait times. Use a general estimate or "Varies".
+- flightTimeLabel: "Wait time".
+- stay: approximate average cost per person, such as "$15-25".
+- stayLabel: "Average cost".
+
+HANG OUT:
+- bestTime: the best time or period to enjoy the activity or venue.
+- flightTime: recommended time to spend there, such as "1-2 hrs" or "2-3 hrs".
+- flightTimeLabel: "Recommended duration".
+- stay: approximate cost per person, such as "Free", "$10-20", or "Varies".
+- stayLabel: "Average cost".
+
+IMPORTANT FACT RULES:
+- These are general estimates, not live data.
+- Do not fabricate exact prices or wait times when uncertain. Use "Varies" instead.
+- Do not use travel-related facts for Food or Hang Out recommendations.
+- Do not use hotel stay durations for Food or Hang Out recommendations.
+- Keep each fact short enough to fit inside a compact three-column card.
+- Always return all three fact values and their corresponding labels.
+
 FIXED SECTION DESTINATIONS:
 ${sectionInstructions}
 
@@ -570,10 +625,28 @@ PLACE STRUCTURE:
   "location": "City, Country",
   "description": "Short useful description.",
   "why": "Why this matches the traveller.",
-  "bestTime": "General recommended season or period.",
+  "bestTime": "May-October",
+  "flightTime": "16-20 hrs",
+  "flightTimeLabel": "Est. Flight time",
+  "stay": "2-3 days",
+  "stayLabel": "Typical Stay",
   "highlights": ["Highlight one", "Highlight two"],
   "imageQuery": "Specific Pixabay search phrase"
 }
+
+For FOOD, use this same structure but:
+- bestTime: a useful dining time.
+- flightTime: estimated wait time.
+- flightTimeLabel: "Wait time".
+- stay: average cost per person.
+- stayLabel: "Average cost".
+
+For HANG OUT, use this same structure but:
+- bestTime: best time to enjoy the activity.
+- flightTime: recommended duration.
+- flightTimeLabel: "Recommended duration".
+- stay: average cost per person.
+- stayLabel: "Average cost".
 
 DAILY RECOMMENDATION STRUCTURE:
 {
@@ -585,9 +658,11 @@ DAILY RECOMMENDATION STRUCTURE:
   "location": "City, Country",
   "description": "Short useful description.",
   "why": "Why this matches the traveller.",
-  "bestTime": "General recommended season or period.",
-  "flightTime": "",
-  "stay": "",
+  "bestTime": "May-October",
+  "flightTime": "16-20 hrs",
+  "flightTimeLabel": "Est. Flight time",
+  "stay": "2-3 days",
+  "stayLabel": "Typical Stay",
   "highlights": ["Highlight one", "Highlight two"],
   "imageQuery": "Specific Pixabay search phrase"
 }
@@ -598,6 +673,7 @@ FINAL CHECK:
 - For the initial stage, return exactly 15 daily recommendations in the specified order.
 - Do not repeat the same place unnecessarily.
 - Do not claim that a place is currently open or that an event is currently happening.
+- Include category-appropriate overview facts for every place.
 `;
 }
 
@@ -614,21 +690,43 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
   } catch {
     console.error(
       'Groq returned invalid JSON:',
-      cleaned.slice(-1500),
+      cleaned.slice(0, 3000),
     );
 
     throw new Error('The AI returned invalid JSON.');
   }
 
   if (!isRecord(parsed)) {
-    throw new Error('The AI returned an invalid Explore feed.');
+    console.error('Invalid Explore response root:', {
+      stage,
+      parsedType: typeof parsed,
+      preview: cleaned.slice(0, 3000),
+    });
+
+    throw new Error(
+      'Groq returned JSON, but the root response is not an object.',
+    );
   }
 
   if (
     !Array.isArray(parsed.dailyRecs) ||
     !Array.isArray(parsed.sections)
   ) {
-    throw new Error('The AI returned an invalid Explore feed.');
+    console.error('Invalid Explore response structure:', {
+      stage,
+      keys: Object.keys(parsed),
+      dailyRecsType: Array.isArray(parsed.dailyRecs)
+        ? 'array'
+        : typeof parsed.dailyRecs,
+      sectionsType: Array.isArray(parsed.sections)
+        ? 'array'
+        : typeof parsed.sections,
+      preview: cleaned.slice(0, 5000),
+    });
+
+    throw new Error(
+      'Groq returned an unexpected structure. Expected dailyRecs and sections arrays.',
+    );
   }
 
   const expectedIds =
@@ -665,6 +763,11 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
       );
 
       if (!place) {
+        console.error('Invalid daily recommendation:', {
+          index,
+          value: rawDailyRec,
+        });
+
         throw new Error(
           `Daily recommendation ${index + 1} is missing a valid title or location.`,
         );
@@ -688,6 +791,15 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
   }
 
   if (rawSections.length < expectedIds.length) {
+    console.error('Not enough Explore sections:', {
+      stage,
+      expected: expectedIds.length,
+      received: rawSections.length,
+      returnedIds: rawSections.map((section) =>
+        isRecord(section) ? section.id : typeof section,
+      ),
+    });
+
     throw new Error(
       `Groq returned ${rawSections.length} sections; expected ${expectedIds.length}.`,
     );
@@ -706,11 +818,18 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
 
     const rawSection = rawSections.find(
       (section) =>
-        isRecord(section) &&
-        section.id === id,
+        isRecord(section) && section.id === id,
     );
 
     if (!isRecord(rawSection)) {
+      console.error('Missing Explore section:', {
+        stage,
+        expectedId: id,
+        returnedIds: rawSections.map((section) =>
+          isRecord(section) ? section.id : typeof section,
+        ),
+      });
+
       throw new Error(
         `Groq did not return the required section "${id}".`,
       );
@@ -733,6 +852,13 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
       );
 
     if (places.length < 3) {
+      console.error('Invalid Explore section places:', {
+        stage,
+        sectionId: id,
+        rawPlacesCount: rawPlaces.length,
+        validPlacesCount: places.length,
+      });
+
       throw new Error(
         `Groq returned only ${places.length} valid places for "${definition.title}". Expected 3.`,
       );
@@ -781,15 +907,11 @@ async function searchPixabay(
 ): Promise<PixabayImage | null> {
   const normalizedQuery = normalizeImageQuery(query);
 
-  if (!normalizedQuery) {
-    return null;
-  }
+  if (!normalizedQuery) return null;
 
   const cached = getCachedImage(normalizedQuery);
 
-  if (cached !== undefined) {
-    return cached;
-  }
+  if (cached !== undefined) return cached;
 
   const apiKey = process.env.PIXABAY_API_KEY;
 
@@ -821,20 +943,20 @@ async function searchPixabay(
   }
 
   const data = (await response.json()) as PixabaySearchResult;
-const photo = data.hits?.[0];
+  const photo = data.hits?.[0];
 
-if (!photo) {
-  cacheImage(normalizedQuery, null);
-  return null;
-}
+  if (!photo) {
+    cacheImage(normalizedQuery, null);
+    return null;
+  }
 
-const imageUrl =
-  photo.largeImageURL ?? photo.webformatURL;
+  const imageUrl =
+    photo.largeImageURL ?? photo.webformatURL;
 
-if (!imageUrl) {
-  cacheImage(normalizedQuery, null);
-  return null;
-}
+  if (!imageUrl) {
+    cacheImage(normalizedQuery, null);
+    return null;
+  }
 
   const image: PixabayImage = {
     imageUrl,
@@ -863,9 +985,7 @@ async function getPixabayImage(
   try {
     const primary = await searchPixabay(primaryQuery);
 
-    if (primary) {
-      return primary;
-    }
+    if (primary) return primary;
 
     const fallbackQuery = normalizeImageQuery(
       `${title}, ${location}`,
@@ -919,9 +1039,7 @@ async function attachImages(
     while (true) {
       const currentIndex = nextJob++;
 
-      if (currentIndex >= jobs.length) {
-        return;
-      }
+      if (currentIndex >= jobs.length) return;
 
       const [query, place] = jobs[currentIndex];
 
@@ -1031,17 +1149,9 @@ export default async function handler(
             }),
           },
         ],
-
-        // Keep JSON mode for the initial batch.
-        // The additional batch is parsed and validated by our backend.
-        ...(stage === 'initial'
-          ? {
-              response_format: {
-                type: 'json_object',
-              },
-            }
-          : {}),
-
+        response_format: {
+          type: 'json_object',
+        },
         include_reasoning: false,
         reasoning_effort: 'low',
         max_completion_tokens:
@@ -1099,12 +1209,22 @@ export default async function handler(
       typeof content !== 'string' ||
       !content.trim()
     ) {
+      console.error(
+        'Groq returned no message content:',
+        JSON.stringify(result).slice(0, 5000),
+      );
+
       throw new Error(
         'The AI returned an empty Explore feed.',
       );
     }
 
     if (finishReason === 'length') {
+      console.error(
+        'Groq output was truncated:',
+        content.slice(-2000),
+      );
+
       throw new Error(
         'Groq reached its output token limit before completing this Explore batch. Please try again.',
       );
@@ -1112,7 +1232,6 @@ export default async function handler(
 
     const feed = parseFeed(content, stage);
 
-    // Attach Pixabay images to the generated batch.
     await attachImages(feed);
 
     return res.status(200).json({
