@@ -19,6 +19,13 @@ type ExploreRequest = {
   stage: Stage;
 };
 
+type DevPickDefinition = {
+  id: string;
+  title: string;
+  location: string;
+  developer: string;
+};
+
 type ExplorePlace = {
   id: string;
   title: string;
@@ -29,23 +36,17 @@ type ExplorePlace = {
   why: string;
   bestTime: string;
   highlights: string[];
-
-  // The second and third facts change meaning by category.
-  // Travel: estimated travel time / typical stay.
-  // Food: estimated waiting time / average cost.
-  // Hang Out: recommended duration / average cost.
   flightTime?: string;
   stay?: string;
   flightTimeLabel?: string;
   stayLabel?: string;
-
   imageQuery?: string;
   action?: string;
-
   imageUrl?: string | null;
   photographer?: string | null;
   photographerUrl?: string | null;
   photoUrl?: string | null;
+  developer?: string;
 };
 
 type ExploreSection = {
@@ -68,6 +69,7 @@ type SectionDefinition = {
   title: string;
   subtitle: string;
   refine: boolean;
+  devPicks?: DevPickDefinition[];
 };
 
 const SECTION_DEFINITIONS: SectionDefinition[] = [
@@ -84,6 +86,33 @@ const SECTION_DEFINITIONS: SectionDefinition[] = [
     title: 'Near You',
     subtitle: 'Places and experiences worth exploring nearby.',
     refine: false,
+  },
+  {
+    id: 'travel-dev-picks',
+    category: 'Travel',
+    title: 'Dev Picks',
+    subtitle: 'Travel spots handpicked by the ROMR developers.',
+    refine: false,
+    devPicks: [
+      {
+        id: 'dev-pick-travel-louis',
+        title: 'Japan',
+        location: 'Japan',
+        developer: 'Louis',
+      },
+      {
+        id: 'dev-pick-travel-tofi',
+        title: 'Cancún, Mexico',
+        location: 'Cancún, Mexico',
+        developer: 'Tofi',
+      },
+      {
+        id: 'dev-pick-travel-ren',
+        title: 'Poznań, Poland',
+        location: 'Poznań, Poland',
+        developer: 'Ren',
+      },
+    ],
   },
   {
     id: 'travel-memorable-getaways',
@@ -107,6 +136,33 @@ const SECTION_DEFINITIONS: SectionDefinition[] = [
     refine: false,
   },
   {
+    id: 'food-dev-picks',
+    category: 'Food',
+    title: 'Dev Picks',
+    subtitle: 'Food spots and dishes handpicked by the ROMR developers.',
+    refine: false,
+    devPicks: [
+      {
+        id: 'dev-pick-food-louis',
+        title: 'Tonkatsu Curry',
+        location: 'Japan',
+        developer: 'Louis',
+      },
+      {
+        id: 'dev-pick-food-tofi',
+        title: 'Dubai Time Out Market',
+        location: 'Dubai, United Arab Emirates',
+        developer: 'Tofi',
+      },
+      {
+        id: 'dev-pick-food-ren',
+        title: 'Mang Inasal',
+        location: 'Philippines',
+        developer: 'Ren',
+      },
+    ],
+  },
+  {
     id: 'food-unforgettable-meals',
     category: 'Food',
     title: 'Unforgettable Meals',
@@ -128,6 +184,33 @@ const SECTION_DEFINITIONS: SectionDefinition[] = [
     refine: false,
   },
   {
+    id: 'hangout-dev-picks',
+    category: 'Hang Out',
+    title: 'Dev Picks',
+    subtitle: 'Places to explore and hang out, picked by the ROMR developers.',
+    refine: false,
+    devPicks: [
+      {
+        id: 'dev-pick-hangout-louis',
+        title: 'Hasumi Tokyo',
+        location: 'Tokyo, Japan',
+        developer: 'Louis',
+      },
+      {
+        id: 'dev-pick-hangout-tofi',
+        title: 'Blue Lagoon',
+        location: 'Grindavík, Iceland',
+        developer: 'Tofi',
+      },
+      {
+        id: 'dev-pick-hangout-ren',
+        title: 'Praia do Flamengo',
+        location: 'Rio de Janeiro, Brazil',
+        developer: 'Ren',
+      },
+    ],
+  },
+  {
     id: 'hangout-relaxing-spaces',
     category: 'Hang Out',
     title: 'Relaxing Spaces',
@@ -144,10 +227,13 @@ const INITIAL_SECTION_IDS = [
 
 const ADDITIONAL_SECTION_IDS = [
   'travel-near-you',
+  'travel-dev-picks',
   'travel-memorable-getaways',
   'food-near-you',
+  'food-dev-picks',
   'food-unforgettable-meals',
   'hangout-near-you',
+  'hangout-dev-picks',
   'hangout-relaxing-spaces',
 ];
 
@@ -386,24 +472,71 @@ function getCategoryFactLabels(category: Category) {
   };
 }
 
+/**
+ * Converts full month names into short month names.
+ * Only used for Travel bestTime values.
+ *
+ * Examples:
+ * September-October -> Sep-Oct
+ * May to October -> May to Oct
+ * November - February -> Nov - Feb
+ */
+function shortenMonthNames(value: string): string {
+  const monthAbbreviations: Record<string, string> = {
+    January: 'Jan',
+    February: 'Feb',
+    March: 'Mar',
+    April: 'Apr',
+    May: 'May',
+    June: 'Jun',
+    July: 'Jul',
+    August: 'Aug',
+    September: 'Sep',
+    October: 'Oct',
+    November: 'Nov',
+    December: 'Dec',
+  };
+
+  return value.replace(
+    /\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/gi,
+    (month) => {
+      const matchingMonth = Object.keys(monthAbbreviations).find(
+        (name) => name.toLowerCase() === month.toLowerCase(),
+      );
+
+      return matchingMonth
+        ? monthAbbreviations[matchingMonth]
+        : month;
+    },
+  );
+}
+
 function normalizePlace(
   value: unknown,
   category: Category,
   index: number,
+  devPick?: DevPickDefinition,
 ): ExplorePlace | null {
   if (!isRecord(value)) return null;
 
-  const title =
+  const generatedTitle =
     typeof value.title === 'string'
       ? value.title.trim()
       : '';
 
-  const location =
+  const generatedLocation =
     typeof value.location === 'string'
       ? value.location.trim()
       : '';
 
-  if (!title || !location) return null;
+  // Normal recommendations must contain a title and location.
+  // Dev Picks use their fixed backend-defined title and location.
+  if (!devPick && (!generatedTitle || !generatedLocation)) {
+    return null;
+  }
+
+  const title = devPick?.title ?? generatedTitle;
+  const location = devPick?.location ?? generatedLocation;
 
   const highlights = Array.isArray(value.highlights)
     ? value.highlights.filter(
@@ -419,9 +552,24 @@ function normalizePlace(
 
   const labels = getCategoryFactLabels(category);
 
+  const rawBestTime =
+    typeof value.bestTime === 'string' && value.bestTime.trim()
+      ? value.bestTime.trim()
+      : 'Check the local conditions.';
+
+  // Shorten month names for Travel only.
+  // Food and Hang Out bestTime values remain unchanged.
+  const bestTime =
+    category === 'Travel'
+      ? shortenMonthNames(rawBestTime)
+      : rawBestTime;
+
   const normalized: ExplorePlace = {
-    id:
-      typeof value.id === 'string' && value.id.trim()
+    // Stable IDs and developer credits for Dev Picks are enforced
+    // by the backend instead of relying on model-generated values.
+    id: devPick
+      ? devPick.id
+      : typeof value.id === 'string' && value.id.trim()
         ? value.id.trim()
         : generatedId,
 
@@ -447,11 +595,7 @@ function normalizePlace(
         ? value.why.trim()
         : 'A discovery worth exploring.',
 
-    bestTime:
-      typeof value.bestTime === 'string' &&
-      value.bestTime.trim()
-        ? value.bestTime.trim()
-        : 'Check the local conditions.',
+    bestTime,
 
     highlights,
 
@@ -484,11 +628,51 @@ function normalizePlace(
         : labels.third,
   };
 
+  if (devPick) {
+    normalized.developer = devPick.developer;
+  }
+
   if (typeof value.action === 'string') {
     normalized.action = value.action;
   }
 
   return normalized;
+}
+
+function getSectionInstructions(
+  definitions: SectionDefinition[],
+): string {
+  return definitions
+    .map((section) => {
+      if (section.devPicks) {
+        const fixedPicks = section.devPicks
+          .map(
+            (pick, index) => `
+  ${index + 1}. EXACT PLACE: "${pick.title}"
+     EXACT LOCATION: "${pick.location}"
+     DEVELOPER: "${pick.developer}"
+     REQUIRED ID: "${pick.id}"
+     Do not substitute another place.
+     Generate the description, detail, why, bestTime, facts, highlights, and imageQuery for this exact selection.`,
+          )
+          .join('\n');
+
+        return `
+- ID: "${section.id}"
+  Category: "${section.category}"
+  Fixed title: "${section.title}"
+  Generate exactly 3 places in this exact order.
+  This is a DEVELOPER PICKS section. The place names, locations, and order are fixed.
+${fixedPicks}`;
+      }
+
+      return `
+- ID: "${section.id}"
+  Category: "${section.category}"
+  Fixed title: "${section.title}"
+  Generate exactly 3 places for this section.`;
+    })
+    .join('\n');
 }
 
 function getSystemPrompt(stage: Stage): string {
@@ -501,15 +685,8 @@ function getSystemPrompt(stage: Stage): string {
           ADDITIONAL_SECTION_IDS.includes(section.id),
         );
 
-  const sectionInstructions = definitions
-    .map(
-      (section) => `
-- ID: "${section.id}"
-  Category: "${section.category}"
-  Fixed title: "${section.title}"
-  Generate exactly 3 places for this section.`,
-    )
-    .join('\n');
+  const sectionInstructions =
+    getSectionInstructions(definitions);
 
   const dailyRecInstruction =
     stage === 'initial'
@@ -534,6 +711,29 @@ DAILY RECOMMENDATIONS:
 - Do not regenerate the Daily Recommendations from the initial request.
 `;
 
+  const devPickInstructions =
+    stage === 'additional'
+      ? `
+DEV PICKS — IMPORTANT:
+Three of the requested additional sections are developer-curated picks.
+
+These selections are NOT suggestions. They are fixed editorial choices supplied by the ROMR development team.
+
+For every Dev Picks section:
+- Return exactly the three supplied selections.
+- Keep the exact names.
+- Keep the exact locations.
+- Keep the exact order.
+- Do not replace a selection with a similar place.
+- Do not create a different restaurant, destination, or attraction.
+- Do not invent a developer name.
+- Generate useful, accurate descriptive content about the exact selected place.
+- Make imageQuery specifically describe that selected place.
+- The backend will enforce the names, locations, IDs, and developer credits.
+- Return the three selections in the same order as the instructions.
+`
+      : '';
+
   return `
 You are ROMR, a worldwide travel and local-discovery recommendation engine.
 
@@ -557,7 +757,7 @@ PERSONALIZATION:
 - Do not invent precise addresses, opening hours, live availability, or current event schedules.
 - Do not include ratings, rankings, popularity scores, or unsupported claims.
 - Keep titles short and descriptions concise.
-- Avoid repeating destinations or experiences.
+- Avoid repeating destinations or experiences, except where a fixed Dev Pick is explicitly requested.
 - imageQuery must describe a real, recognizable place or a relevant photographic scene.
 - Make imageQuery specific enough to find a relevant Pixabay photograph.
 - Never include photographer names, URLs, or image URLs in imageQuery.
@@ -574,6 +774,11 @@ CATEGORY-SPECIFIC OVERVIEW FACTS:
 
 TRAVEL:
 - bestTime: best season or months to visit.
+- MONTH FORMATTING IS REQUIRED: Always use abbreviated month names, never full month names.
+- Use Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, and Dec.
+- Examples: "May-Oct", "Sep-Nov", "Nov-Feb", or "Apr-Jun".
+- Do not write "September-October", "November to February", or other full month names.
+- Keep month ranges compact. Prefer "May-Oct" over "May to October".
 - flightTime: realistic estimated travel or flight time from the supplied home city when possible. If the place is local, provide a short driving or transit estimate instead.
 - flightTimeLabel: use "Est. Flight time" for flights or "Est. Travel time" for local journeys.
 - stay: typical recommended length of stay, such as "2-3 days".
@@ -604,6 +809,8 @@ IMPORTANT FACT RULES:
 FIXED SECTION DESTINATIONS:
 ${sectionInstructions}
 
+${devPickInstructions}
+
 ${dailyRecInstruction}
 
 OUTPUT:
@@ -625,7 +832,7 @@ PLACE STRUCTURE:
   "location": "City, Country",
   "description": "Short useful description.",
   "why": "Why this matches the traveller.",
-  "bestTime": "May-October",
+  "bestTime": "May-Oct",
   "flightTime": "16-20 hrs",
   "flightTimeLabel": "Est. Flight time",
   "stay": "2-3 days",
@@ -658,7 +865,7 @@ DAILY RECOMMENDATION STRUCTURE:
   "location": "City, Country",
   "description": "Short useful description.",
   "why": "Why this matches the traveller.",
-  "bestTime": "May-October",
+  "bestTime": "May-Oct",
   "flightTime": "16-20 hrs",
   "flightTimeLabel": "Est. Flight time",
   "stay": "2-3 days",
@@ -667,13 +874,34 @@ DAILY RECOMMENDATION STRUCTURE:
   "imageQuery": "Specific Pixabay search phrase"
 }
 
+DEV PICKS PLACE STRUCTURE:
+{
+  "id": "the-required-id-from-the-section-instructions",
+  "title": "the-exact-required-place-name",
+  "detail": "One concise sentence about this exact place.",
+  "category": "the-section-category",
+  "location": "the-exact-required-location",
+  "description": "Useful description of this exact selection.",
+  "why": "Why this place is worth discovering.",
+  "bestTime": "A useful time or season to visit.",
+  "flightTime": "A category-appropriate estimate.",
+  "flightTimeLabel": "The appropriate label.",
+  "stay": "A category-appropriate estimate.",
+  "stayLabel": "The appropriate label.",
+  "highlights": ["Specific highlight one", "Specific highlight two"],
+  "imageQuery": "A specific photograph search for this exact place."
+}
+
 FINAL CHECK:
 - Return every requested section ID exactly once.
 - Return exactly 3 places in every section.
 - For the initial stage, return exactly 15 daily recommendations in the specified order.
+- For the additional stage, return an empty dailyRecs array.
 - Do not repeat the same place unnecessarily.
 - Do not claim that a place is currently open or that an event is currently happening.
 - Include category-appropriate overview facts for every place.
+- For every Travel recommendation, use abbreviated month names only in bestTime.
+- For Dev Picks, preserve all supplied place names, locations, and ordering.
 `;
 }
 
@@ -839,29 +1067,75 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
       ? rawSection.places
       : [];
 
-    const places = rawPlaces
-      .map((place, index) =>
-        normalizePlace(
-          place,
+    const places: ExplorePlace[] = [];
+
+    if (definition.devPicks) {
+      // Dev Picks must contain the exact three predefined entries.
+      // The backend applies their fixed names, locations, IDs,
+      // and developer credits regardless of model-generated values.
+      if (rawPlaces.length < definition.devPicks.length) {
+        throw new Error(
+          `Groq returned only ${rawPlaces.length} Dev Picks for "${definition.title}". Expected ${definition.devPicks.length}.`,
+        );
+      }
+
+      for (
+        let index = 0;
+        index < definition.devPicks.length;
+        index += 1
+      ) {
+        const fixedPick = definition.devPicks[index];
+        const rawPlace = rawPlaces[index];
+
+        const place = normalizePlace(
+          rawPlace,
           definition.category,
           index,
-        ),
-      )
-      .filter(
-        (place): place is ExplorePlace => place !== null,
-      );
+          fixedPick,
+        );
 
-    if (places.length < 3) {
-      console.error('Invalid Explore section places:', {
-        stage,
-        sectionId: id,
-        rawPlacesCount: rawPlaces.length,
-        validPlacesCount: places.length,
-      });
+        if (!place) {
+          console.error('Invalid Dev Pick content:', {
+            sectionId: id,
+            developer: fixedPick.developer,
+            title: fixedPick.title,
+            value: rawPlace,
+          });
 
-      throw new Error(
-        `Groq returned only ${places.length} valid places for "${definition.title}". Expected 3.`,
-      );
+          throw new Error(
+            `Groq did not generate valid content for ${fixedPick.title} (${fixedPick.developer}).`,
+          );
+        }
+
+        places.push(place);
+      }
+    } else {
+      const normalizedPlaces = rawPlaces
+        .map((place, index) =>
+          normalizePlace(
+            place,
+            definition.category,
+            index,
+          ),
+        )
+        .filter(
+          (place): place is ExplorePlace => place !== null,
+        );
+
+      if (normalizedPlaces.length < 3) {
+        console.error('Invalid Explore section places:', {
+          stage,
+          sectionId: id,
+          rawPlacesCount: rawPlaces.length,
+          validPlacesCount: normalizedPlaces.length,
+        });
+
+        throw new Error(
+          `Groq returned only ${normalizedPlaces.length} valid places for "${definition.title}". Expected 3.`,
+        );
+      }
+
+      places.push(...normalizedPlaces.slice(0, 3));
     }
 
     sections.push({
@@ -870,7 +1144,7 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
       subtitle: definition.subtitle,
       category: definition.category,
       refine: definition.refine,
-      places: places.slice(0, 3),
+      places,
     });
   }
 
@@ -1145,7 +1419,7 @@ export default async function handler(
               instruction:
                 stage === 'initial'
                   ? 'Generate the initial Explore batch: 15 daily recommendations in the required order and exactly the three initial sections. Return only valid JSON.'
-                  : 'Generate only the six additional sections. Return exactly six sections with three places each and an empty dailyRecs array. Return valid JSON only.',
+                  : 'Generate the nine additional sections: the six regular sections and all three Dev Picks sections. Each section must contain exactly three places. Preserve every fixed Dev Pick selection in its specified order. Return an empty dailyRecs array. Return valid JSON only.',
             }),
           },
         ],
@@ -1155,7 +1429,7 @@ export default async function handler(
         include_reasoning: false,
         reasoning_effort: 'low',
         max_completion_tokens:
-          stage === 'initial' ? 12000 : 9000,
+          stage === 'initial' ? 12000 : 16000,
         temperature: 0.4,
       }),
     });
