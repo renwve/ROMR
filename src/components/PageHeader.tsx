@@ -125,6 +125,27 @@ export function SavedHeader() {
   );
 }
 
+// Account (not in Figma yet; built like Saved's): the R mark, "Account" and a
+// pencil that opens Edit Profile.
+export function AccountHeader() {
+  return (
+    <HeaderRow
+      left={<Image source={require('@/assets/icons/romr-r.svg')} style={styles.icon} />}
+      title="Account"
+      strongTitle
+      right={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Edit profile"
+          hitSlop={10}
+          onPress={() => router.push('/edit-profile')}>
+          <Image source={require('@/assets/icons/pencil-simple.svg')} style={styles.icon} />
+        </Pressable>
+      }
+    />
+  );
+}
+
 // Figma "Saved - Open Collection": back and the collection's name, with nothing
 // on the right (an empty space keeps the name centred).
 export function CollectionHeader({ title }: { title: string }) {
@@ -206,14 +227,17 @@ const CHECK_SETTLE = { dampingRatio: 0.45, duration: 450 };
 
 // Figma "Saved - New Collection" / "Edit Collection": X closes, the check saves.
 // The check is disabled, in gray300, until `canSave`; when it turns on (the
-// user has started a name, or changed the old one) it pops.
+// user has started a name, or changed the old one) it pops. Account's Edit
+// Profile and Add Trip pages use it too, with their own `saveLabel`.
 export function NewCollectionHeader({
   title = 'New Collection',
+  saveLabel = 'Create collection',
   onClose,
   onSave,
   canSave,
 }: {
   title?: string;
+  saveLabel?: string;
   onClose: () => void;
   onSave: () => void;
   canSave: boolean;
@@ -252,7 +276,7 @@ export function NewCollectionHeader({
       right={
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Create collection"
+          accessibilityLabel={saveLabel}
           accessibilityState={{ disabled: !canSave }}
           disabled={!canSave}
           hitSlop={10}

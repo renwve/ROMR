@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { NewPlanProvider } from '@/features/new-plan/NewPlanContext';
 import { SplashPage } from '@/components/SplashPage';
 import { colors } from '@/constants/theme';
+import { ProfileProvider } from '@/features/account/ProfileContext';
 import { OnboardingProvider, useOnboarding } from '@/features/onboarding/OnboardingContext';
 import { CollectionsProvider } from '@/features/saved/CollectionsContext';
 import { SavesProvider } from '@/features/saved/SavesContext';
@@ -44,17 +45,20 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       {/* Collections are shared by Saved and the New Collection page above the tabs;
-          the Plan Saved toast by every page with a heart (the tabs, Daily Rec). */}
+          the Plan Saved toast by every page with a heart (the tabs, Daily Rec);
+          the profile by Account and its Edit Profile, Add Trip and People pages. */}
       <OnboardingProvider>
-        <CollectionsProvider>
-          <SavesProvider>
-            <ToastProvider>
-              <NewPlanProvider>
-                <RootStack />
-              </NewPlanProvider>
-            </ToastProvider>
-          </SavesProvider>
-        </CollectionsProvider>
+        <ProfileProvider>
+          <CollectionsProvider>
+            <SavesProvider>
+              <ToastProvider>
+                <NewPlanProvider>
+                  <RootStack />
+                </NewPlanProvider>
+              </ToastProvider>
+            </SavesProvider>
+          </CollectionsProvider>
+        </ProfileProvider>
       </OnboardingProvider>
       {showSplash ? <SplashPage onFinish={hideSplash} /> : null}
     </GestureHandlerRootView>
@@ -78,6 +82,9 @@ function RootStack() {
         <Stack.Screen name="new-collection" />
         <Stack.Screen name="daily-rec" />
         <Stack.Screen name="collection" />
+        <Stack.Screen name="edit-profile" />
+        <Stack.Screen name="add-trip" />
+        <Stack.Screen name="people" />
       </Stack.Protected>
     </Stack>
   );

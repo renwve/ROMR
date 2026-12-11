@@ -39,6 +39,14 @@
           "locationWhenInUsePermission": "Allow ROMR to use your location to suggest places worth exploring nearby."
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow ROMR to access your photos so you can choose a profile picture.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       "./plugins/withShortNativeBuildPaths"
     ],
     "experiments": {
