@@ -193,7 +193,9 @@ type GroqResponse = {
 };
 
 function normalizeList(value: unknown): string[] {
-  if (typeof value === 'string') return [value];
+  if (typeof value === 'string') {
+    return [value];
+  }
 
   if (Array.isArray(value)) {
     return value.filter(
@@ -211,7 +213,9 @@ function normalizeDestinations(value: unknown): string[] {
 
   return value
     .map((item) => {
-      if (typeof item === 'string') return item.trim();
+      if (typeof item === 'string') {
+        return item.trim();
+      }
 
       if (item && typeof item === 'object') {
         const destination = item as Record<string, unknown>;
@@ -304,36 +308,119 @@ function isRecord(
   );
 }
 
-function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.every((item) => typeof item === 'string')
-  );
+function normalizeCategory(value: unknown): Category | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const normalized = value.trim().toLowerCase();
+
+  if (normalized === 'travel') return 'Travel';
+  if (normalized === 'food') return 'Food';
+
+  if (
+    normalized === 'hang out' ||
+    normalized === 'hangout' ||
+    normalized === 'hang-out'
+  ) {
+    return 'Hang Out';
+  }
+
+  return null;
 }
 
-function validatePlace(
-  place: unknown,
+function normalizePlace(
+  value: unknown,
   category: Category,
-): place is ExplorePlace {
-  if (!isRecord(place)) return false;
+  index: number,
+): ExplorePlace | null {
+  if (!isRecord(value)) {
+    return null;
+  }
 
-  return (
-    typeof place.id === 'string' &&
-    place.id.trim().length > 0 &&
-    typeof place.title === 'string' &&
-    place.title.trim().length > 0 &&
-    typeof place.detail === 'string' &&
-    place.category === category &&
-    typeof place.location === 'string' &&
-    typeof place.description === 'string' &&
-    typeof place.why === 'string' &&
-    typeof place.bestTime === 'string' &&
-    isStringArray(place.highlights) &&
-    (
-      place.imageQuery === undefined ||
-      typeof place.imageQuery === 'string'
-    )
-  );
+  const title =
+    typeof value.title === 'string'
+      ? value.title.trim()
+      : '';
+
+  const location =
+    typeof value.location === 'string'
+      ? value.location.trim()
+      : '';
+
+  if (!title || !location) {
+    return null;
+  }
+
+  const highlights = Array.isArray(value.highlights)
+    ? value.highlights.filter(
+        (item): item is string =>
+          typeof item === 'string' && item.trim().length > 0,
+      )
+    : [];
+
+  const generatedId =
+    `${category.toLowerCase().replace(/\s+/g, '-')}-${index}-${title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')}`;
+
+  const normalized: ExplorePlace = {
+    id:
+      typeof value.id === 'string' && value.id.trim()
+        ? value.id.trim()
+        : generatedId,
+
+    title,
+
+    detail:
+      typeof value.detail === 'string' && value.detail.trim()
+        ? value.detail.trim()
+        : `Discover ${title}.`,
+
+    // Assign the category from the expected section or position.
+    category,
+
+    location,
+
+    description:
+      typeof value.description === 'string' &&
+      value.description.trim()
+        ? value.description.trim()
+        : `Explore ${title} in ${location}.`,
+
+    why:
+      typeof value.why === 'string' && value.why.trim()
+        ? value.why.trim()
+        : 'A discovery worth exploring.',
+
+    bestTime:
+      typeof value.bestTime === 'string' &&
+      value.bestTime.trim()
+        ? value.bestTime.trim()
+        : 'Check the local seasonal conditions.',
+
+    highlights,
+
+    imageQuery:
+      typeof value.imageQuery === 'string' &&
+      value.imageQuery.trim()
+        ? value.imageQuery.trim()
+        : `${title}, ${location}`,
+  };
+
+  if (typeof value.action === 'string') {
+    normalized.action = value.action;
+  }
+
+  if (typeof value.flightTime === 'string') {
+    normalized.flightTime = value.flightTime;
+  }
+
+  if (typeof value.stay === 'string') {
+    normalized.stay = value.stay;
+  }
+
+  return normalized;
 }
 
 function getSystemPrompt(stage: Stage): string {
@@ -360,9 +447,18 @@ function getSystemPrompt(stage: Stage): string {
     stage === 'initial'
       ? `
 DAILY RECOMMENDATIONS:
-- Return exactly 15 dailyRecs.
-- Return exactly 5 Travel, 5 Food, and 5 Hang Out recommendations.
-- Each recommendation must have action: "Start Planning".
+Return exactly 15 dailyRecs in this EXACT order:
+
+- Items 1 to 5: Travel recommendations.
+- Items 6 to 10: Food recommendations.
+- Items 11 to 15: Hang Out recommendations.
+
+IMPORTANT:
+- Do not change this order.
+- Every item must be a different place or experience.
+- Each item must include action: "Start Planning".
+- The backend assigns categories based on each item's position.
+- Still include the correct category field in the JSON.
 `
       : `
 DAILY RECOMMENDATIONS:
@@ -403,7 +499,7 @@ CATEGORY RULES:
 - Travel includes destinations, landmarks, nature, and sightseeing.
 - Food includes restaurants, cafes, bakeries, markets, and local food experiences.
 - Hang Out includes activities, entertainment, shopping areas, nightlife, and social experiences.
-- Every place must use the category specified for its section.
+- Every place in a section must belong to that section's category.
 - Never create a new category or section ID.
 
 FIXED SECTION DESTINATIONS:
@@ -455,6 +551,7 @@ DAILY RECOMMENDATION STRUCTURE:
 FINAL CHECK:
 - Return every requested section ID exactly once.
 - Return exactly 3 places in every section.
+- For the initial stage, return exactly 15 daily recommendations in the specified order.
 - Do not repeat the same place unnecessarily.
 - Do not claim that a place is currently open or that an event is currently happening.
 `;
@@ -471,7 +568,11 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    console.error('Groq returned invalid JSON:', cleaned.slice(-1500));
+    console.error(
+      'Groq returned invalid JSON:',
+      cleaned.slice(-1500),
+    );
+
     throw new Error('The AI returned invalid JSON.');
   }
 
@@ -491,50 +592,61 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
       ? INITIAL_SECTION_IDS
       : ADDITIONAL_SECTION_IDS;
 
-  const expectedDailyCount = stage === 'initial' ? 15 : 0;
-
-  const rawDailyRecs = parsed.dailyRecs as unknown[];
-  const rawSections = parsed.sections as unknown[];
-
-  if (rawDailyRecs.length !== expectedDailyCount) {
-    throw new Error(
-      `The AI returned ${rawDailyRecs.length} daily recommendations; expected ${expectedDailyCount}.`,
-    );
-  }
+  const rawDailyRecs: unknown[] = parsed.dailyRecs;
+  const rawSections: unknown[] = parsed.sections;
 
   const dailyRecs: ExplorePlace[] = [];
 
   if (stage === 'initial') {
-    for (const category of CATEGORIES) {
-      const matching = rawDailyRecs.filter(
-        (item) => isRecord(item) && item.category === category,
+    if (rawDailyRecs.length < 15) {
+      throw new Error(
+        `Groq returned ${rawDailyRecs.length} daily recommendations; expected 15.`,
+      );
+    }
+
+    const expectedDailyCategories: Category[] = [
+      ...Array<Category>(5).fill('Travel'),
+      ...Array<Category>(5).fill('Food'),
+      ...Array<Category>(5).fill('Hang Out'),
+    ];
+
+    for (let index = 0; index < 15; index += 1) {
+      const rawDailyRec = rawDailyRecs[index];
+      const category = expectedDailyCategories[index];
+
+      const place = normalizePlace(
+        rawDailyRec,
+        category,
+        index,
       );
 
-      const valid = matching.filter((item) =>
-        validatePlace(item, category),
-      );
-
-      if (valid.length !== 5) {
+      if (!place) {
         throw new Error(
-          `The AI returned invalid or incomplete ${category} daily recommendations.`,
+          `Daily recommendation ${index + 1} is missing a valid title or location.`,
         );
       }
 
-      dailyRecs.push(
-        ...(valid as ExplorePlace[]).map((place) => ({
-          ...place,
-          action:
-            typeof place.action === 'string'
-              ? place.action
-              : 'Start Planning',
-        })),
-      );
+      // FIX: Narrow the unknown value before accessing action.
+      const action =
+        isRecord(rawDailyRec) &&
+        typeof rawDailyRec.action === 'string'
+          ? rawDailyRec.action
+          : 'Start Planning';
+
+      dailyRecs.push({
+        ...place,
+        action,
+      });
     }
+  } else if (rawDailyRecs.length > 0) {
+    console.warn(
+      'Additional Explore generation returned daily recommendations. They will be ignored.',
+    );
   }
 
-  if (rawSections.length !== expectedIds.length) {
+  if (rawSections.length < expectedIds.length) {
     throw new Error(
-      `The AI returned ${rawSections.length} sections; expected ${expectedIds.length}.`,
+      `Groq returned ${rawSections.length} sections; expected ${expectedIds.length}.`,
     );
   }
 
@@ -550,34 +662,36 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
     }
 
     const rawSection = rawSections.find(
-      (section) => isRecord(section) && section.id === id,
+      (section) =>
+        isRecord(section) &&
+        section.id === id,
     );
 
     if (!isRecord(rawSection)) {
       throw new Error(
-        `The AI did not return the required section "${id}".`,
+        `Groq did not return the required section "${id}".`,
       );
     }
 
-    if (
-      rawSection.category !== definition.category ||
-      !Array.isArray(rawSection.places) ||
-      rawSection.places.length !== 3
-    ) {
-      throw new Error(
-        `The AI returned invalid content for "${definition.title}".`,
-      );
-    }
+    const rawPlaces = Array.isArray(rawSection.places)
+      ? rawSection.places
+      : [];
 
-    const places = rawSection.places;
-
-    if (
-      !places.every((place) =>
-        validatePlace(place, definition.category),
+    const places = rawPlaces
+      .map((place, index) =>
+        normalizePlace(
+          place,
+          definition.category,
+          index,
+        ),
       )
-    ) {
+      .filter(
+        (place): place is ExplorePlace => place !== null,
+      );
+
+    if (places.length < 3) {
       throw new Error(
-        `The AI returned invalid places for "${definition.title}".`,
+        `Groq returned only ${places.length} valid places for "${definition.title}". Expected 3.`,
       );
     }
 
@@ -587,7 +701,7 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
       subtitle: definition.subtitle,
       category: definition.category,
       refine: definition.refine,
-      places: places as ExplorePlace[],
+      places: places.slice(0, 3),
     });
   }
 
@@ -647,7 +761,9 @@ async function searchUnsplash(
   const data = (await response.json()) as UnsplashSearchResult;
   const photo = data.results?.[0];
 
-  if (!photo?.urls?.regular) return null;
+  if (!photo?.urls?.regular) {
+    return null;
+  }
 
   return {
     imageUrl: photo.urls.regular,
@@ -672,12 +788,16 @@ async function getUnsplashImage(
   try {
     const primary = await searchUnsplash(primaryQuery);
 
-    if (primary) return primary;
+    if (primary) {
+      return primary;
+    }
 
-    // If the AI's image query is too broad, try the actual place name.
     const fallbackQuery = `${title}, ${location}`;
 
-    if (fallbackQuery.toLowerCase() === primaryQuery.toLowerCase()) {
+    if (
+      fallbackQuery.toLowerCase() ===
+      primaryQuery.toLowerCase()
+    ) {
       return null;
     }
 
@@ -688,7 +808,9 @@ async function getUnsplashImage(
   }
 }
 
-async function attachImages(feed: ExploreFeed): Promise<ExploreFeed> {
+async function attachImages(
+  feed: ExploreFeed,
+): Promise<ExploreFeed> {
   const places = [
     ...feed.dailyRecs,
     ...feed.sections.flatMap((section) => section.places),
@@ -718,7 +840,9 @@ async function attachImages(feed: ExploreFeed): Promise<ExploreFeed> {
     while (true) {
       const currentIndex = nextJob++;
 
-      if (currentIndex >= jobs.length) return;
+      if (currentIndex >= jobs.length) {
+        return;
+      }
 
       const [query, place] = jobs[currentIndex];
 
@@ -735,7 +859,10 @@ async function attachImages(feed: ExploreFeed): Promise<ExploreFeed> {
   const workerCount = Math.min(6, jobs.length);
 
   await Promise.all(
-    Array.from({ length: workerCount }, () => worker()),
+    Array.from(
+      { length: workerCount },
+      () => worker(),
+    ),
   );
 
   for (const place of places) {
@@ -815,7 +942,7 @@ export default async function handler(
               },
               instruction:
                 stage === 'initial'
-                  ? 'Generate the initial Explore batch: 15 daily recommendations and exactly the three initial sections. Return only valid JSON.'
+                  ? 'Generate the initial Explore batch: 15 daily recommendations in the required order and exactly the three initial sections. Return only valid JSON.'
                   : 'Generate only the six additional sections. Do not regenerate daily recommendations. Return only valid JSON.',
             }),
           },
@@ -825,7 +952,8 @@ export default async function handler(
         },
         include_reasoning: false,
         reasoning_effort: 'low',
-        max_completion_tokens: stage === 'initial' ? 12000 : 9000,
+        max_completion_tokens:
+          stage === 'initial' ? 12000 : 9000,
         temperature: 0.4,
       }),
     });
@@ -857,7 +985,8 @@ export default async function handler(
         error:
           result.error?.message ??
           'Groq could not generate the Explore feed.',
-        details: result.error?.failed_generation ?? null,
+        details:
+          result.error?.failed_generation ?? null,
       });
     }
 
@@ -869,11 +998,18 @@ export default async function handler(
       stage,
       finishReason,
       contentLength:
-        typeof content === 'string' ? content.length : 0,
+        typeof content === 'string'
+          ? content.length
+          : 0,
     });
 
-    if (typeof content !== 'string' || !content.trim()) {
-      throw new Error('The AI returned an empty Explore feed.');
+    if (
+      typeof content !== 'string' ||
+      !content.trim()
+    ) {
+      throw new Error(
+        'The AI returned an empty Explore feed.',
+      );
     }
 
     if (finishReason === 'length') {
@@ -884,7 +1020,7 @@ export default async function handler(
 
     const feed = parseFeed(content, stage);
 
-    // Each batch gets its own images before it is returned to the app.
+    // Attach Unsplash images independently for each generated batch.
     await attachImages(feed);
 
     return res.status(200).json({
