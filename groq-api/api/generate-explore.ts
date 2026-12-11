@@ -185,8 +185,6 @@ const SECTION_DEFINITIONS: SectionDefinition[] = [
 
 /* -------------------------------------------------------------------------- */
 /* FIXED DEV PICKS                                                            */
-/*                                                                            */
-/* These are intentionally hard-coded. Groq never creates or edits them.     */
 /* -------------------------------------------------------------------------- */
 
 const DEV_PICK_SECTIONS: Array<{
@@ -207,46 +205,31 @@ const DEV_PICK_SECTIONS: Array<{
         title: 'Japan',
         location: 'Japan',
         developer: 'Louis',
-        detail:
-          'A destination full of culture, food, and unforgettable places.',
-        description:
-          'Explore Japan through its mix of lively cities, historic neighbourhoods, temples, landscapes, and regional food.',
-        why:
-          'A destination with an incredible range of experiences, from busy city streets to quieter cultural escapes.',
+        detail: 'A destination full of culture, food, and unforgettable places.',
+        description: 'Explore Japan through its mix of lively cities, historic neighbourhoods, temples, landscapes, and regional food.',
+        why: 'A destination with an incredible range of experiences, from busy city streets to quieter cultural escapes.',
         bestTime: 'Mar-May, Oct-Nov',
         flightTime: 'Varies by departure city',
         flightTimeLabel: 'Est. Flight time',
         stay: '1-2 weeks',
         stayLabel: 'Typical Stay',
-        highlights: [
-          'Tokyo city life',
-          'Traditional temples',
-          'Regional Japanese food',
-        ],
-        imageQuery:
-          'Japan travel scenery Tokyo traditional streets Mount Fuji',
+        highlights: ['Tokyo city life', 'Traditional temples', 'Regional Japanese food'],
+        imageQuery: 'Japan travel scenery Tokyo traditional streets Mount Fuji',
       },
       {
         id: 'dev-pick-travel-tofi',
         title: 'Cancún, Mexico',
         location: 'Cancún, Mexico',
         developer: 'Tofi',
-        detail:
-          'A coastal escape known for turquoise water and warm-weather adventures.',
-        description:
-          'Discover the beaches and coastal scenery of Cancún, with opportunities to explore nearby cultural sites and the wider Riviera Maya.',
-        why:
-          'A good pick for combining a beach holiday with food, excursions, and time outdoors.',
+        detail: 'A coastal escape known for turquoise water and warm-weather adventures.',
+        description: 'Discover the beaches and coastal scenery of Cancún, with opportunities to explore nearby cultural sites and the wider Riviera Maya.',
+        why: 'A good pick for combining a beach holiday with food, excursions, and time outdoors.',
         bestTime: 'Dec-Apr',
         flightTime: 'Varies by departure city',
         flightTimeLabel: 'Est. Flight time',
         stay: '4-7 days',
         stayLabel: 'Typical Stay',
-        highlights: [
-          'Caribbean beaches',
-          'Riviera Maya excursions',
-          'Mexican food',
-        ],
+        highlights: ['Caribbean beaches', 'Riviera Maya excursions', 'Mexican food'],
         imageQuery: 'Cancun Mexico turquoise Caribbean beach coastline',
       },
       {
@@ -254,24 +237,16 @@ const DEV_PICK_SECTIONS: Array<{
         title: 'Poznań, Poland',
         location: 'Poznań, Poland',
         developer: 'Ren',
-        detail:
-          'A colourful Polish city with historic streets and a lively centre.',
-        description:
-          'Explore Poznań’s historic Old Market Square, local cafés, architecture, and relaxed city atmosphere.',
-        why:
-          'A city-break option for discovering Polish culture beyond the most familiar tourist stops.',
+        detail: 'A colourful Polish city with historic streets and a lively centre.',
+        description: 'Explore Poznań’s historic Old Market Square, local cafés, architecture, and relaxed city atmosphere.',
+        why: 'A city-break option for discovering Polish culture beyond the most familiar tourist stops.',
         bestTime: 'May-Sep',
         flightTime: 'Varies by departure city',
         flightTimeLabel: 'Est. Flight time',
         stay: '2-4 days',
         stayLabel: 'Typical Stay',
-        highlights: [
-          'Old Market Square',
-          'Historic architecture',
-          'Local cafés',
-        ],
-        imageQuery:
-          'Poznan Poland colorful Old Market Square architecture',
+        highlights: ['Old Market Square', 'Historic architecture', 'Local cafés'],
+        imageQuery: 'Poznan Poland colorful Old Market Square architecture',
       },
     ],
   },
@@ -286,22 +261,15 @@ const DEV_PICK_SECTIONS: Array<{
         title: 'Tonkatsu Curry',
         location: 'Japan',
         developer: 'Louis',
-        detail:
-          'A comforting Japanese curry served with crispy breaded pork cutlet.',
-        description:
-          'Tonkatsu curry brings together Japanese curry sauce, rice, and a crisp panko-breaded pork cutlet.',
-        why:
-          'A satisfying Japanese comfort-food classic with a combination of crunchy and savoury textures.',
+        detail: 'A comforting Japanese curry served with crispy breaded pork cutlet.',
+        description: 'Tonkatsu curry brings together Japanese curry sauce, rice, and a crisp panko-breaded pork cutlet.',
+        why: 'A satisfying Japanese comfort-food classic with a combination of crunchy and savoury textures.',
         bestTime: 'Lunch or dinner',
         flightTime: 'Varies',
         flightTimeLabel: 'Wait time',
         stay: 'Varies',
         stayLabel: 'Average cost',
-        highlights: [
-          'Crispy tonkatsu',
-          'Japanese curry sauce',
-          'Steamed rice',
-        ],
+        highlights: ['Crispy tonkatsu', 'Japanese curry sauce', 'Steamed rice'],
         imageQuery: 'Japanese tonkatsu curry rice crispy pork cutlet',
       },
       {
@@ -309,22 +277,15 @@ const DEV_PICK_SECTIONS: Array<{
         title: 'Dubai Time Out Market',
         location: 'Dubai, United Arab Emirates',
         developer: 'Tofi',
-        detail:
-          'A food hall bringing a range of dining experiences together.',
-        description:
-          'Time Out Market Dubai brings together a collection of food and drink concepts in one lively dining destination.',
-        why:
-          'A convenient pick when you want to sample different dishes and discover several food options in one visit.',
+        detail: 'A food hall bringing a range of dining experiences together.',
+        description: 'Time Out Market Dubai brings together a collection of food and drink concepts in one lively dining destination.',
+        why: 'A convenient pick when you want to sample different dishes and discover several food options in one visit.',
         bestTime: 'Lunch or dinner',
         flightTime: 'Varies',
         flightTimeLabel: 'Wait time',
         stay: 'Varies',
         stayLabel: 'Average cost',
-        highlights: [
-          'Multiple food concepts',
-          'Shared dining atmosphere',
-          'Varied menus',
-        ],
+        highlights: ['Multiple food concepts', 'Shared dining atmosphere', 'Varied menus'],
         imageQuery: 'Time Out Market Dubai food hall dining interior',
       },
       {
@@ -332,24 +293,16 @@ const DEV_PICK_SECTIONS: Array<{
         title: 'Mang Inasal',
         location: 'Philippines',
         developer: 'Ren',
-        detail:
-          'A Filipino favourite known for grilled chicken and hearty meals.',
-        description:
-          'Mang Inasal is a Filipino restaurant chain known for its grilled chicken inasal, rice meals, and familiar local flavours.',
-        why:
-          'A good introduction to a popular Filipino casual-dining experience.',
+        detail: 'A Filipino favourite known for grilled chicken and hearty meals.',
+        description: 'Mang Inasal is a Filipino restaurant chain known for its grilled chicken inasal, rice meals, and familiar local flavours.',
+        why: 'A good introduction to a popular Filipino casual-dining experience.',
         bestTime: 'Lunch or dinner',
         flightTime: 'Varies',
         flightTimeLabel: 'Wait time',
         stay: 'Varies',
         stayLabel: 'Average cost',
-        highlights: [
-          'Chicken inasal',
-          'Garlic rice',
-          'Filipino comfort food',
-        ],
-        imageQuery:
-          'Mang Inasal Philippines chicken inasal grilled chicken rice',
+        highlights: ['Chicken inasal', 'Garlic rice', 'Filipino comfort food'],
+        imageQuery: 'Mang Inasal Philippines chicken inasal grilled chicken rice',
       },
     ],
   },
@@ -357,29 +310,22 @@ const DEV_PICK_SECTIONS: Array<{
     id: 'hangout-dev-picks',
     category: 'Hang Out',
     title: 'Dev Picks',
-    subtitle:
-      'Places to explore and hang out, picked by the ROMR developers.',
+    subtitle: 'Places to explore and hang out, picked by the ROMR developers.',
     picks: [
       {
         id: 'dev-pick-hangout-louis',
         title: 'Hasumi Tokyo',
         location: 'Tokyo, Japan',
         developer: 'Louis',
-        detail:
-          'A Tokyo pick for discovering a distinctive local spot.',
-        description:
-          'Discover Hasumi in Tokyo as a local stop to add to a day exploring the city. Check current venue details before visiting.',
-        why:
-          'A developer-selected Tokyo spot to make your city exploration a little more personal.',
+        detail: 'A Tokyo pick for discovering a distinctive local spot.',
+        description: 'Discover Hasumi in Tokyo as a local stop to add to a day exploring the city. Check current venue details before visiting.',
+        why: 'A developer-selected Tokyo spot to make your city exploration a little more personal.',
         bestTime: 'Check venue hours before visiting',
         flightTime: 'Varies',
         flightTimeLabel: 'Recommended duration',
         stay: 'Varies',
         stayLabel: 'Average cost',
-        highlights: [
-          'Tokyo neighbourhood discovery',
-          'Local experience',
-        ],
+        highlights: ['Tokyo neighbourhood discovery', 'Local experience'],
         imageQuery: 'Hasumi Tokyo Japan restaurant exterior interior',
       },
       {
@@ -387,22 +333,15 @@ const DEV_PICK_SECTIONS: Array<{
         title: 'Blue Lagoon',
         location: 'Grindavík, Iceland',
         developer: 'Tofi',
-        detail:
-          'A geothermal spa surrounded by Iceland’s striking volcanic landscape.',
-        description:
-          'The Blue Lagoon is a geothermal bathing destination in Iceland, known for its mineral-rich waters and lava-field surroundings.',
-        why:
-          'A memorable way to experience Iceland’s geothermal landscape while taking time to relax.',
+        detail: 'A geothermal spa surrounded by Iceland’s striking volcanic landscape.',
+        description: 'The Blue Lagoon is a geothermal bathing destination in Iceland, known for its mineral-rich waters and lava-field surroundings.',
+        why: 'A memorable way to experience Iceland’s geothermal landscape while taking time to relax.',
         bestTime: 'Year-round; book ahead',
         flightTime: '2-3 hrs',
         flightTimeLabel: 'Recommended duration',
         stay: 'Varies by experience',
         stayLabel: 'Average cost',
-        highlights: [
-          'Geothermal waters',
-          'Lava-field scenery',
-          'Relaxation',
-        ],
+        highlights: ['Geothermal waters', 'Lava-field scenery', 'Relaxation'],
         imageQuery: 'Blue Lagoon Iceland geothermal spa milky blue water',
       },
       {
@@ -410,24 +349,16 @@ const DEV_PICK_SECTIONS: Array<{
         title: 'Praia do Flamengo',
         location: 'Rio de Janeiro, Brazil',
         developer: 'Ren',
-        detail:
-          'A waterfront stretch in Rio de Janeiro with views across Guanabara Bay.',
-        description:
-          'Praia do Flamengo sits beside Flamengo Park and offers a scenic waterfront setting with views toward Sugarloaf Mountain.',
-        why:
-          'A relaxed outdoor stop for enjoying the waterfront and Rio’s landscape.',
+        detail: 'A waterfront stretch in Rio de Janeiro with views across Guanabara Bay.',
+        description: 'Praia do Flamengo sits beside Flamengo Park and offers a scenic waterfront setting with views toward Sugarloaf Mountain.',
+        why: 'A relaxed outdoor stop for enjoying the waterfront and Rio’s landscape.',
         bestTime: 'Morning or late afternoon',
         flightTime: '1-2 hrs',
         flightTimeLabel: 'Recommended duration',
         stay: 'Free',
         stayLabel: 'Average cost',
-        highlights: [
-          'Guanabara Bay views',
-          'Flamengo Park',
-          'Outdoor scenery',
-        ],
-        imageQuery:
-          'Praia do Flamengo Rio de Janeiro beach Sugarloaf Mountain',
+        highlights: ['Guanabara Bay views', 'Flamengo Park', 'Outdoor scenery'],
+        imageQuery: 'Praia do Flamengo Rio de Janeiro beach Sugarloaf Mountain',
       },
     ],
   },
@@ -470,6 +401,214 @@ const imageCache = new Map<
   string,
   { image: PixabayImage | null; expiresAt: number }
 >();
+
+/* -------------------------------------------------------------------------- */
+/* DAILY RECOMMENDATION FALLBACKS                                             */
+/* -------------------------------------------------------------------------- */
+
+const FALLBACK_RECOMMENDATIONS: Record<Category, ExplorePlace[]> = {
+  Travel: [
+    {
+      id: 'fallback-travel-kyoto',
+      title: 'Kyoto',
+      detail: 'Discover traditional streets, temples, and gardens.',
+      category: 'Travel',
+      location: 'Kyoto, Japan',
+      description: 'Explore historic temples, traditional neighbourhoods, gardens, and the cultural heart of Japan.',
+      why: 'A destination with a memorable mix of history, scenery, and local culture.',
+      bestTime: 'Mar-May, Oct-Nov',
+      highlights: ['Historic temples', 'Traditional streets', 'Japanese gardens'],
+      imageQuery: 'Kyoto Japan traditional streets temples',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-travel-barcelona',
+      title: 'Barcelona',
+      detail: 'Experience architecture, beaches, and vibrant city life.',
+      category: 'Travel',
+      location: 'Barcelona, Spain',
+      description: 'Discover Gaudí architecture, lively neighbourhoods, Mediterranean beaches, and local markets.',
+      why: 'A varied city escape combining culture, food, and time by the sea.',
+      bestTime: 'May-Jun, Sep-Oct',
+      highlights: ['Sagrada Família', 'Gothic Quarter', 'Mediterranean coastline'],
+      imageQuery: 'Barcelona Spain city architecture coastline',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-travel-banff',
+      title: 'Banff',
+      detail: 'Take in dramatic mountain scenery and alpine lakes.',
+      category: 'Travel',
+      location: 'Alberta, Canada',
+      description: 'Explore the Canadian Rockies through mountain trails, turquoise lakes, and scenic viewpoints.',
+      why: 'A beautiful option for outdoor adventures and nature-focused travel.',
+      bestTime: 'Jun-Sep',
+      highlights: ['Lake Louise', 'Mountain scenery', 'Hiking trails'],
+      imageQuery: 'Banff Alberta Canada Rocky Mountains Lake Louise',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-travel-lisbon',
+      title: 'Lisbon',
+      detail: 'Wander through colourful streets and scenic viewpoints.',
+      category: 'Travel',
+      location: 'Lisbon, Portugal',
+      description: 'Discover historic trams, tiled buildings, waterfront areas, and neighbourhood cafés.',
+      why: 'A relaxed city break with plenty of culture, food, and walkable streets.',
+      bestTime: 'Mar-May, Sep-Oct',
+      highlights: ['Alfama', 'Historic trams', 'Riverside views'],
+      imageQuery: 'Lisbon Portugal colorful historic city streets',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-travel-istanbul',
+      title: 'Istanbul',
+      detail: 'Explore a city where historic landmarks meet lively markets.',
+      category: 'Travel',
+      location: 'Istanbul, Türkiye',
+      description: 'Visit historic architecture, waterfront neighbourhoods, markets, and local food spots.',
+      why: 'A destination with a distinctive blend of history and everyday city life.',
+      bestTime: 'Apr-May, Sep-Oct',
+      highlights: ['Hagia Sophia', 'Grand Bazaar', 'Bosphorus views'],
+      imageQuery: 'Istanbul Turkey Bosphorus historic city skyline',
+      action: 'Start Planning',
+    },
+  ],
+  Food: [
+    {
+      id: 'fallback-food-ramen',
+      title: 'Japanese Ramen',
+      detail: 'Enjoy a comforting bowl of noodles in rich broth.',
+      category: 'Food',
+      location: 'Japan',
+      description: 'Discover regional ramen styles, from rich tonkotsu broth to lighter shoyu and shio varieties.',
+      why: 'A versatile food experience with regional styles worth exploring.',
+      bestTime: 'Lunch or dinner',
+      highlights: ['Regional broth styles', 'Fresh noodles', 'Local ramen shops'],
+      imageQuery: 'Japanese ramen bowl noodles broth',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-food-pastel',
+      title: 'Pastéis de Nata',
+      detail: 'Try Portugal’s famous custard tarts.',
+      category: 'Food',
+      location: 'Lisbon, Portugal',
+      description: 'Taste flaky Portuguese custard tarts, often served warm with cinnamon.',
+      why: 'A classic local treat that is easy to add to a food-focused city day.',
+      bestTime: 'Morning or afternoon',
+      highlights: ['Flaky pastry', 'Creamy custard', 'Portuguese cafés'],
+      imageQuery: 'Portuguese pasteis de nata custard tarts',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-food-kbbq',
+      title: 'Korean BBQ',
+      detail: 'Share a table of grilled dishes and traditional sides.',
+      category: 'Food',
+      location: 'South Korea',
+      description: 'Experience Korean barbecue with grilled meats, banchan, sauces, and shared dining.',
+      why: 'A social dining experience that brings food and conversation together.',
+      bestTime: 'Dinner',
+      highlights: ['Tabletop grilling', 'Banchan sides', 'Shared dining'],
+      imageQuery: 'Korean barbecue grilled meat banchan table',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-food-tacos',
+      title: 'Tacos al Pastor',
+      detail: 'Try a well-loved Mexico City street-food classic.',
+      category: 'Food',
+      location: 'Mexico City, Mexico',
+      description: 'Discover tacos al pastor, traditionally prepared with marinated pork, pineapple, onion, and coriander.',
+      why: 'A flavourful street-food experience connected to local food culture.',
+      bestTime: 'Evening',
+      highlights: ['Marinated pork', 'Fresh toppings', 'Street-food stalls'],
+      imageQuery: 'Mexico City tacos al pastor street food',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-food-gelato',
+      title: 'Italian Gelato',
+      detail: 'Explore traditional gelato flavours in local gelaterias.',
+      category: 'Food',
+      location: 'Italy',
+      description: 'Try Italian gelato in classic and seasonal flavours while exploring local streets.',
+      why: 'An easy and memorable food stop during an Italian city visit.',
+      bestTime: 'Afternoon or evening',
+      highlights: ['Seasonal flavours', 'Traditional gelaterias', 'Italian dessert culture'],
+      imageQuery: 'Italian gelato colorful scoops gelateria',
+      action: 'Start Planning',
+    },
+  ],
+  'Hang Out': [
+    {
+      id: 'fallback-hangout-nightmarket',
+      title: 'Night Markets',
+      detail: 'Explore lively evening markets filled with food and local finds.',
+      category: 'Hang Out',
+      location: 'Taipei, Taiwan',
+      description: 'Spend an evening browsing market stalls, trying street food, and discovering local shopping.',
+      why: 'A lively way to experience local culture after dark.',
+      bestTime: 'Evening',
+      highlights: ['Street food', 'Local shopping', 'Night atmosphere'],
+      imageQuery: 'Taipei Taiwan night market evening street food',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-hangout-spa',
+      title: 'Thermal Baths',
+      detail: 'Unwind in historic thermal bathing spaces.',
+      category: 'Hang Out',
+      location: 'Budapest, Hungary',
+      description: 'Discover Budapest’s thermal bath culture in grand bathing complexes and relaxing pools.',
+      why: 'A relaxing activity that combines local tradition and downtime.',
+      bestTime: 'Year-round',
+      highlights: ['Thermal pools', 'Historic architecture', 'Relaxation'],
+      imageQuery: 'Budapest Hungary thermal baths outdoor pools',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-hangout-art',
+      title: 'Creative Art Districts',
+      detail: 'Spend time exploring galleries, studios, and independent shops.',
+      category: 'Hang Out',
+      location: 'Melbourne, Australia',
+      description: 'Explore creative neighbourhoods with street art, independent galleries, cafés, and small shops.',
+      why: 'A good choice for a relaxed day of culture and neighbourhood discovery.',
+      bestTime: 'Daytime',
+      highlights: ['Street art', 'Independent galleries', 'Local cafés'],
+      imageQuery: 'Melbourne Australia street art laneways',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-hangout-coast',
+      title: 'Coastal Walks',
+      detail: 'Enjoy ocean views along scenic waterfront paths.',
+      category: 'Hang Out',
+      location: 'Sydney, Australia',
+      description: 'Discover coastal walking routes with ocean views, beaches, and places to stop along the way.',
+      why: 'An accessible outdoor activity for enjoying the coastline.',
+      bestTime: 'Morning or late afternoon',
+      highlights: ['Ocean viewpoints', 'Beach stops', 'Outdoor scenery'],
+      imageQuery: 'Sydney Australia coastal walk ocean views',
+      action: 'Start Planning',
+    },
+    {
+      id: 'fallback-hangout-bookcafe',
+      title: 'Book Cafés',
+      detail: 'Find a quiet café for reading, coffee, and a slower afternoon.',
+      category: 'Hang Out',
+      location: 'Seoul, South Korea',
+      description: 'Explore cosy cafés with books, comfortable seating, and a relaxed atmosphere.',
+      why: 'A low-key way to take a break and enjoy a neighbourhood.',
+      bestTime: 'Afternoon',
+      highlights: ['Cosy interiors', 'Coffee and tea', 'Reading spaces'],
+      imageQuery: 'Seoul South Korea cozy book cafe interior',
+      action: 'Start Planning',
+    },
+  ],
+};
 
 /* -------------------------------------------------------------------------- */
 /* VALIDATION                                                                 */
@@ -760,16 +899,6 @@ function createDevPickSections(): ExploreSection[] {
   }));
 }
 
-/**
- * Used when the additional Groq request fails.
- *
- * All nine additional sections are still returned:
- * - Six regular sections with empty places.
- * - Three fixed Dev Picks sections with their hard-coded cards.
- *
- * This ensures that the Dev Picks containers and cards do not depend
- * on Groq availability.
- */
 function createAdditionalFallbackFeed(): ExploreFeed {
   const regularSections: ExploreSection[] =
     SECTION_DEFINITIONS.filter((section) =>
@@ -967,8 +1096,8 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
 
   if (stage === 'initial') {
     if (rawDailyRecs.length < 15) {
-      throw new Error(
-        `Groq returned ${rawDailyRecs.length} daily recommendations; expected 15.`,
+      console.warn(
+        `Groq returned ${rawDailyRecs.length} daily recommendations instead of 15. Missing or invalid recommendations will be filled with fallback entries.`,
       );
     }
 
@@ -978,25 +1107,45 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
       ...Array<Category>(5).fill('Hang Out'),
     ];
 
+    const categoryIndexes: Record<Category, number> = {
+      Travel: 0,
+      Food: 0,
+      'Hang Out': 0,
+    };
+
     for (let index = 0; index < 15; index += 1) {
+      const category = categories[index];
       const rawDailyRec = rawDailyRecs[index];
 
-      const place = normalizePlace(
+      const categoryIndex = categoryIndexes[category];
+      categoryIndexes[category] += 1;
+
+      let place = normalizePlace(
         rawDailyRec,
-        categories[index],
+        category,
         index,
       );
 
       if (!place) {
-        throw new Error(
-          `Daily recommendation ${index + 1} is missing a valid title or location.`,
+        const fallback =
+          FALLBACK_RECOMMENDATIONS[category][categoryIndex];
+
+        place = {
+          ...fallback,
+          highlights: [...fallback.highlights],
+          action: 'Start Planning',
+        };
+
+        console.warn(
+          `Using fallback daily recommendation ${index + 1}: ${place.title}`,
         );
       }
 
       place.action =
         isRecord(rawDailyRec) &&
-        typeof rawDailyRec.action === 'string'
-          ? rawDailyRec.action
+        typeof rawDailyRec.action === 'string' &&
+        rawDailyRec.action.trim()
+          ? rawDailyRec.action.trim()
           : 'Start Planning';
 
       dailyRecs.push(place);
@@ -1052,8 +1201,6 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
     });
   }
 
-  // Always append the fixed Dev Picks after regular sections.
-  // These values never come from Groq.
   if (stage === 'additional') {
     sections.push(...createDevPickSections());
   }
@@ -1132,8 +1279,6 @@ async function searchPixabay(
 
   const apiKey = process.env.PIXABAY_API_KEY;
 
-  // Pixabay is optional. Missing configuration should not
-  // prevent Explore content from being returned.
   if (!apiKey) {
     console.warn(
       'PIXABAY_API_KEY is not configured. Returning places without images.',
@@ -1182,14 +1327,12 @@ async function searchPixabay(
 
   const image: PixabayImage = {
     imageUrl,
-    photographer:
-      photo.user ?? 'Pixabay contributor',
+    photographer: photo.user ?? 'Pixabay contributor',
     photographerUrl: getPixabayPhotographerUrl(
       photo.user,
       photo.user_id,
     ),
-    photoUrl:
-      photo.pageURL ?? 'https://pixabay.com/',
+    photoUrl: photo.pageURL ?? 'https://pixabay.com/',
   };
 
   cacheImage(normalizedQuery, image);
@@ -1239,10 +1382,7 @@ async function attachImages(
     ),
   ];
 
-  const uniquePlaces = new Map<
-    string,
-    ExplorePlace
-  >();
+  const uniquePlaces = new Map<string, ExplorePlace>();
 
   for (const place of places) {
     const query = normalizeImageQuery(
@@ -1256,10 +1396,7 @@ async function attachImages(
   }
 
   const jobs = Array.from(uniquePlaces.entries());
-  const imageResults = new Map<
-    string,
-    PixabayImage | null
-  >();
+  const imageResults = new Map<string, PixabayImage | null>();
 
   let nextJob = 0;
 
@@ -1299,10 +1436,8 @@ async function attachImages(
     const image = imageResults.get(query) ?? null;
 
     place.imageUrl = image?.imageUrl ?? null;
-    place.photographer =
-      image?.photographer ?? null;
-    place.photographerUrl =
-      image?.photographerUrl ?? null;
+    place.photographer = image?.photographer ?? null;
+    place.photographerUrl = image?.photographerUrl ?? null;
     place.photoUrl = image?.photoUrl ?? null;
   }
 
@@ -1355,7 +1490,7 @@ async function requestGroqFeed(
       include_reasoning: false,
       reasoning_effort: 'low',
       max_completion_tokens:
-        stage === 'initial' ? 12000 : 10000,
+        stage === 'initial' ? 16000 : 10000,
       temperature: 0.4,
     }),
   });
@@ -1428,16 +1563,8 @@ export default async function handler(
   req: VercelRequest,
   res: VercelResponse,
 ) {
-  res.setHeader(
-    'Access-Control-Allow-Origin',
-    '*',
-  );
-
-  res.setHeader(
-    'Access-Control-Allow-Methods',
-    'POST, OPTIONS',
-  );
-
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
     'Content-Type, Authorization',
@@ -1461,8 +1588,6 @@ export default async function handler(
     let feed: ExploreFeed;
 
     if (stage === 'initial') {
-      // Initial generation needs Groq for the 15 daily
-      // recommendations and the three initial sections.
       if (!apiKey) {
         return res.status(500).json({
           error: 'Groq API key is not configured.',
@@ -1474,22 +1599,15 @@ export default async function handler(
         preferences,
       );
     } else {
-      // Start with a complete deterministic fallback.
-      // This already contains all six regular section
-      // containers and all nine hard-coded Dev Pick cards.
       feed = createAdditionalFallbackFeed();
 
       if (apiKey) {
         try {
-          // If Groq works, replace the six empty regular
-          // sections with generated recommendations.
-          // The Dev Picks are still added locally by parseFeed.
           feed = await requestGroqFeed(
             apiKey,
             preferences,
           );
         } catch (error) {
-          // A Groq failure must never remove Dev Picks.
           console.error(
             'Additional Groq generation failed. Returning the static Dev Picks fallback:',
             error,
@@ -1502,7 +1620,6 @@ export default async function handler(
       }
     }
 
-    // Image lookup is optional and must never block the feed.
     try {
       await attachImages(feed);
     } catch (error) {
