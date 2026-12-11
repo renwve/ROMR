@@ -1,4 +1,3 @@
-
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -508,7 +507,6 @@ function normalizeDestinations(value: unknown): string[] {
 
 function getStageSectionIds(stage: Stage): string[] {
   if (stage === 'initial') return INITIAL_SECTION_IDS;
-
   if (stage === 'nearYou') return NEAR_YOU_SECTION_IDS;
 
   return ADDITIONAL_SECTION_IDS;
@@ -584,10 +582,6 @@ function validateRequest(value: unknown): ExploreRequest {
     throw new Error('Invalid generation stage.');
   }
 
-  /*
-   * Near You must have an actual home location.
-   * Do not pretend worldwide recommendations are nearby.
-   */
   if (stage === 'nearYou' && !homeCity && !homeCountry) {
     throw new Error(
       'A home location is required to generate Near You recommendations. Please enable location access or provide your home city.',
@@ -629,6 +623,49 @@ function getCategoryLabels(category: Category) {
   };
 }
 
+/**
+ * Returns a useful validation explanation instead of silently rejecting
+ * recommendations. This makes it easier to identify inconsistent Groq output.
+ */
+function getPlaceValidationError(value: unknown): string | null {
+  if (!isRecord(value)) {
+    return 'The recommendation was not a JSON object.';
+  }
+
+  const requiredFields = [
+    'title',
+    'location',
+    'description',
+    'why',
+    'bestTime',
+  ] as const;
+
+  for (const field of requiredFields) {
+    if (
+      typeof value[field] !== 'string' ||
+      !value[field].trim()
+    ) {
+      return `Missing or empty required field "${field}".`;
+    }
+  }
+
+  const highlights = value.highlights;
+
+  if (!Array.isArray(highlights)) {
+    return 'The "highlights" field was not an array.';
+  }
+
+  const validHighlights = highlights.filter(
+    (item) => typeof item === 'string' && !!item.trim(),
+  );
+
+  if (validHighlights.length === 0) {
+    return 'The recommendation did not contain any valid highlights.';
+  }
+
+  return null;
+}
+
 function normalizePlace(
   value: unknown,
   category: Category,
@@ -636,66 +673,49 @@ function normalizePlace(
 ): ExplorePlace | null {
   if (!isRecord(value)) return null;
 
-  const title =
-    typeof value.title === 'string'
-      ? value.title.trim()
-      : '';
+  const validationError = getPlaceValidationError(value);
 
-  const location =
-    typeof value.location === 'string'
-      ? value.location.trim()
-      : '';
+  if (validationError) {
+    return null;
+  }
 
-  const description =
-    typeof value.description === 'string'
-      ? value.description.trim()
-      : '';
-
-  const why =
-    typeof value.why === 'string'
-      ? value.why.trim()
-      : '';
-
-  const bestTime =
-    typeof value.bestTime === 'string'
-      ? value.bestTime.trim()
-      : '';
+  const title = (value.title as string).trim();
+  const location = (value.location as string).trim();
+  const description = (value.description as string).trim();
+  const why = (value.why as string).trim();
+  const bestTime = (value.bestTime as string).trim();
 
   const detail =
     typeof value.detail === 'string'
       ? value.detail.trim()
       : '';
 
-  const imageQuery =
+  /*
+   * imageQuery is useful but not mandatory.
+   *
+   * If Groq omits it, build the search phrase from the actual
+   * recommendation title and location. This does not create a new
+   * recommendation or add fabricated recommendation details.
+   */
+  const suppliedImageQuery =
     typeof value.imageQuery === 'string'
       ? value.imageQuery.trim()
-      : '';
+      : typeof value.image_query === 'string'
+        ? value.image_query.trim()
+        : '';
 
-  if (
-    !title ||
-    !location ||
-    !description ||
-    !why ||
-    !bestTime ||
-    !imageQuery
-  ) {
-    return null;
-  }
+  const imageQuery =
+    suppliedImageQuery ||
+    `${title} ${location}`;
 
   const labels = getCategoryLabels(category);
 
-  const highlights = Array.isArray(value.highlights)
-    ? value.highlights
-        .filter(
-          (item): item is string =>
-            typeof item === 'string' && !!item.trim(),
-        )
-        .map((item) => item.trim())
-    : [];
-
-  if (highlights.length < 2) {
-    return null;
-  }
+  const highlights = (value.highlights as unknown[])
+    .filter(
+      (item): item is string =>
+        typeof item === 'string' && !!item.trim(),
+    )
+    .map((item) => item.trim());
 
   const id =
     typeof value.id === 'string' && value.id.trim()
@@ -814,6 +834,21 @@ Keep descriptions concise and useful.
 Every place must match its category.
 Every place must have a specific imageQuery that describes the actual subject to photograph.
 
+IMPORTANT FIELD REQUIREMENTS:
+- title: the actual name of the place, destination, dish, or activity.
+- location: the city and country, or the most specific known location.
+- description: a useful factual description.
+- why: why this recommendation is worth considering.
+- bestTime: a useful season, time of day, or visiting period.
+- highlights: an array containing at least one concise, factual highlight.
+- imageQuery: a specific image search phrase. Include the actual place or subject and its location where useful.
+- detail: one concise sentence. This field is optional if description is provided.
+
+Do not omit title, location, description, why, or bestTime.
+Do not return null for required fields.
+Do not return empty strings for required fields.
+Do not put the entire recommendation inside a single string.
+
 TRAVEL:
 bestTime is a season or abbreviated months.
 flightTime is an estimate from the supplied home city when possible.
@@ -874,12 +909,13 @@ Return valid JSON only, using this structure:
 }
 
 STRICT OUTPUT REQUIREMENTS:
-- Return every requested section ID.
+- Return every requested section ID exactly once.
 - Each requested section MUST contain EXACTLY 3 valid places.
 - Do not return fewer places.
 - Do not duplicate places within a section.
 - Do not add unrelated sections.
 - Do not omit required fields.
+- Every place must have at least one highlight.
 - For initial, return exactly 15 daily recommendations in the requested category order.
 - For nearYou and additional, dailyRecs must be an empty array.
 - Do not generate Dev Picks. The backend appends those separately.
@@ -908,7 +944,7 @@ function parseFeed(
   } catch {
     console.error(
       'Groq returned invalid JSON:',
-      cleaned.slice(0, 2500),
+      cleaned.slice(0, 5000),
     );
 
     throw new Error('The AI returned invalid JSON.');
@@ -945,27 +981,32 @@ function parseFeed(
 
     for (let index = 0; index < 15; index += 1) {
       const category = dailyCategories[index];
+      const rawPlace = rawDaily[index];
+
+      const validationError =
+        getPlaceValidationError(rawPlace);
 
       const place = normalizePlace(
-        rawDaily[index],
+        rawPlace,
         category,
         index,
       );
 
       if (!place) {
+        console.error('[Explore] Invalid Daily Rec', {
+          category,
+          position: index + 1,
+          validationError:
+            validationError ?? 'Unknown normalization error.',
+          rawRecommendation: rawPlace,
+        });
+
         throw new Error(
-          `Daily Recs generation returned an invalid ${category} recommendation at position ${index + 1}.`,
+          `Daily Recs generation returned an invalid ${category} recommendation at position ${index + 1}. ${validationError ?? 'Check the Vercel logs for the rejected recommendation.'}`,
         );
       }
 
-      const rawPlace = rawDaily[index];
-
-      place.action =
-        isRecord(rawPlace) &&
-        typeof rawPlace.action === 'string' &&
-        rawPlace.action.trim()
-          ? rawPlace.action.trim()
-          : 'Start Planning';
+      place.action = 'Start Planning';
 
       dailyRecs.push(place);
     }
@@ -982,7 +1023,6 @@ function parseFeed(
    */
 
   const expectedIds = getStageSectionIds(stage);
-
   const sections: ExploreSection[] = [];
 
   for (const id of expectedIds) {
@@ -1026,15 +1066,30 @@ function parseFeed(
       index < rawSection.places.length;
       index += 1
     ) {
+      const rawPlace = rawSection.places[index];
+
+      const validationError =
+        getPlaceValidationError(rawPlace);
+
       const place = normalizePlace(
-        rawSection.places[index],
+        rawPlace,
         definition.category,
         index,
       );
 
       if (!place) {
+        console.error('[Explore] Invalid section place', {
+          sectionId: id,
+          sectionTitle: definition.title,
+          category: definition.category,
+          position: index + 1,
+          validationError:
+            validationError ?? 'Unknown normalization error.',
+          rawRecommendation: rawPlace,
+        });
+
         throw new Error(
-          `The "${definition.title}" section contains an invalid place at position ${index + 1}.`,
+          `The "${definition.title}" section contains an invalid place at position ${index + 1}. ${validationError ?? 'Check the Vercel logs for the rejected recommendation.'}`,
         );
       }
 
@@ -1325,10 +1380,6 @@ async function attachImages(
     place.photoUrl = image.photoUrl;
   }
 
-  /*
-   * Final image verification.
-   */
-
   const missingImages = places.filter(
     (place) =>
       typeof place.imageUrl !== 'string' ||
@@ -1474,7 +1525,7 @@ async function requestGroqFeed(
       include_reasoning: false,
       reasoning_effort: 'low',
       max_completion_tokens:
-        stage === 'initial' ? 14000 : 6500,
+        stage === 'initial' ? 16000 : 8000,
       temperature: 0.4,
     }),
   });
