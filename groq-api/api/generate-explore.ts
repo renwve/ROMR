@@ -103,7 +103,6 @@ type GroqResponse = {
 /* SETTINGS                                                                   */
 /* -------------------------------------------------------------------------- */
 
-// Only one retry, and only when Groq explicitly provides a short retry delay.
 const MAX_RATE_LIMIT_RETRIES = 1;
 const MAX_RATE_LIMIT_WAIT_MS = 8000;
 
@@ -598,6 +597,101 @@ function normalizePlace(
   };
 }
 
+/**
+ * Groq sometimes returns a real place but omits one of its descriptive
+ * fields or returns an incomplete highlights array.
+ *
+ * This helper is intentionally used ONLY for generated section places.
+ * It does not change Daily Recs or the existing Near You generation path.
+ *
+ * A real title and location are still mandatory. We never manufacture
+ * a replacement place when those identifying fields are missing.
+ */
+function normalizeSectionPlace(
+  value: unknown,
+  category: Category,
+  index: number,
+): ExplorePlace | null {
+  if (!isRecord(value)) return null;
+
+  const title =
+    typeof value.title === 'string' ? value.title.trim() : '';
+
+  const location =
+    typeof value.location === 'string' ? value.location.trim() : '';
+
+  if (!title || !location) {
+    console.warn('[Explore] Section place is missing its title or location:', {
+      index: index + 1,
+      hasTitle: !!title,
+      hasLocation: !!location,
+    });
+
+    return null;
+  }
+
+  const description =
+    typeof value.description === 'string' && value.description.trim()
+      ? value.description.trim()
+      : `${title} is a place to discover in ${location}.`;
+
+  const why =
+    typeof value.why === 'string' && value.why.trim()
+      ? value.why.trim()
+      : `A place worth considering when exploring ${location}.`;
+
+  const bestTime =
+    typeof value.bestTime === 'string' && value.bestTime.trim()
+      ? value.bestTime.trim()
+      : 'Check local conditions and availability before visiting.';
+
+  const rawHighlights = Array.isArray(value.highlights)
+    ? value.highlights
+        .filter(
+          (item): item is string =>
+            typeof item === 'string' && !!item.trim(),
+        )
+        .map((item) => item.trim())
+    : [];
+
+  const highlights = [...rawHighlights];
+
+  if (highlights.length === 0) {
+    highlights.push(
+      `Discover ${title}`,
+      `Explore the surrounding area of ${location}`,
+    );
+  } else if (highlights.length === 1) {
+    highlights.push(`Explore more of ${location}`);
+  }
+
+  const repairedValue: Record<string, unknown> = {
+    ...value,
+    title,
+    location,
+    description,
+    why,
+    bestTime,
+    detail:
+      typeof value.detail === 'string' && value.detail.trim()
+        ? value.detail.trim()
+        : description,
+    highlights,
+  };
+
+  const normalized = normalizePlace(repairedValue, category, index);
+
+  if (!normalized) {
+    console.warn('[Explore] Could not normalize section place:', {
+      title,
+      location,
+      validationError: getPlaceValidationError(repairedValue),
+    });
+  }
+
+  return normalized;
+}
+
 /* -------------------------------------------------------------------------- */
 /* REQUEST VALIDATION                                                         */
 /* -------------------------------------------------------------------------- */
@@ -825,6 +919,7 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
 
   const dailyRecs: ExplorePlace[] = [];
 
+  // Daily Recs parsing is intentionally unchanged.
   if (stage === 'initial') {
     if (rawDaily.length < 15) {
       throw new Error(
@@ -886,9 +981,11 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
 
     const places: ExplorePlace[] = [];
 
-    // Over-generation is harmless: keep exactly the first three.
+    // Keep exactly three places. Extra model output is ignored.
     for (let i = 0; i < 3; i += 1) {
-      const place = normalizePlace(
+      // Section-specific normalization repairs missing descriptive fields
+      // without changing the Daily Recs or pending Near You validation.
+      const place = normalizeSectionPlace(
         rawSection.places[i],
         definition.category,
         i,
@@ -896,7 +993,7 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
 
       if (!place) {
         throw new Error(
-          `Section "${definition.title}" contains an invalid place at position ${i + 1}.`,
+          `Section "${definition.title}" contains a place without a valid title or location at position ${i + 1}.`,
         );
       }
 
@@ -928,7 +1025,8 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
 function validateGeneratedFeed(feed: ExploreFeed, stage: Stage): void {
   const expectedIds = getStageSectionIds(stage);
   const expectedDailyCount = stage === 'initial' ? 15 : 0;
-  const expectedSectionCount = expectedIds.length + (stage === 'additional' ? 3 : 0);
+  const expectedSectionCount =
+    expectedIds.length + (stage === 'additional' ? 3 : 0);
 
   if (feed.dailyRecs.length !== expectedDailyCount) {
     throw new Error(
@@ -1021,7 +1119,6 @@ async function requestGroqFeed(
           : 'Generate the three additional sections with exactly three places each. Return an empty dailyRecs array. The backend will append the three Dev Picks sections.',
   };
 
-  // One normal attempt, plus at most one retry after an explicit 429 delay.
   for (let attempt = 0; attempt <= MAX_RATE_LIMIT_RETRIES; attempt += 1) {
     console.log('[Explore] Sending Groq request:', {
       stage,
@@ -1050,7 +1147,6 @@ async function requestGroqFeed(
         response_format: { type: 'json_object' },
         include_reasoning: false,
         reasoning_effort: 'low',
-        // Keep output budgets proportional to each stage.
         max_completion_tokens: stage === 'initial' ? 9000 : 4500,
         temperature: 0.2,
       }),
@@ -1429,8 +1525,6 @@ export default async function handler(
 
     validateGeneratedFeed(feed, preferences.stage);
 
-    // Includes the Dev Picks because they have already been appended
-    // to feed.sections by parseFeed during the additional stage.
     const generatedPlaces = [
       ...feed.dailyRecs,
       ...feed.sections.flatMap((section) => section.places),
@@ -1453,7 +1547,7 @@ export default async function handler(
         .map((place) => ({ ...place }));
     } else {
       // 9 generated places + 9 Dev Picks.
-      // One pass only; Dev Picks are already inside generatedPlaces.
+      // Dev Picks are already inside generatedPlaces.
       await attachImages(generatedPlaces, 18);
     }
 
