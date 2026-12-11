@@ -2,7 +2,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const UNSPLASH_API_URL = 'https://api.unsplash.com/search/photos';
+const PIXABAY_API_URL = 'https://pixabay.com/api/';
 const MODEL = 'openai/gpt-oss-120b';
 
 const CATEGORIES = ['Travel', 'Food', 'Hang Out'] as const;
@@ -153,26 +153,21 @@ const allowedTravellerTypes = [
   'Entertainment Driven',
 ];
 
-type UnsplashPhoto = {
-  urls?: {
-    regular?: string;
-  };
-  links?: {
-    html?: string;
-  };
-  user?: {
-    name?: string;
-    links?: {
-      html?: string;
-    };
-  };
+type PixabayPhoto = {
+  largeImageURL?: string;
+  webformatURL?: string;
+  pageURL?: string;
+  user?: string;
+  user_id?: number;
 };
 
-type UnsplashSearchResult = {
-  results?: UnsplashPhoto[];
+type PixabaySearchResult = {
+  hits?: PixabayPhoto[];
+  total?: number;
+  totalHits?: number;
 };
 
-type UnsplashImage = {
+type PixabayImage = {
   imageUrl: string;
   photographer: string;
   photographerUrl: string;
@@ -191,6 +186,56 @@ type GroqResponse = {
     failed_generation?: string;
   };
 };
+
+/**
+ * Pixabay recommends caching API results.
+ *
+ * Successful image searches are cached for 24 hours.
+ * Empty searches are cached for 15 minutes.
+ *
+ * This is an in-memory cache. It is reused while the same
+ * server instance remains warm, but is not a permanent
+ * cross-instance cache.
+ */
+const IMAGE_CACHE_TTL = 24 * 60 * 60 * 1000;
+const EMPTY_CACHE_TTL = 15 * 60 * 1000;
+
+const imageCache = new Map<
+  string,
+  {
+    image: PixabayImage | null;
+    expiresAt: number;
+  }
+>();
+
+function getCachedImage(
+  query: string,
+): PixabayImage | null | undefined {
+  const cached = imageCache.get(query);
+
+  if (!cached) {
+    return undefined;
+  }
+
+  if (cached.expiresAt <= Date.now()) {
+    imageCache.delete(query);
+    return undefined;
+  }
+
+  return cached.image;
+}
+
+function cacheImage(
+  query: string,
+  image: PixabayImage | null,
+): void {
+  imageCache.set(query, {
+    image,
+    expiresAt:
+      Date.now() +
+      (image ? IMAGE_CACHE_TTL : EMPTY_CACHE_TTL),
+  });
+}
 
 function normalizeList(value: unknown): string[] {
   if (typeof value === 'string') {
@@ -377,7 +422,6 @@ function normalizePlace(
         ? value.detail.trim()
         : `Discover ${title}.`,
 
-    // Assign the category from the expected section or position.
     category,
 
     location,
@@ -491,7 +535,7 @@ PERSONALIZATION:
 - Keep titles short and descriptions concise.
 - Avoid repeating destinations or experiences.
 - imageQuery must describe a real, recognizable place or a relevant photographic scene.
-- Make imageQuery specific enough to find a relevant Unsplash photograph.
+- Make imageQuery specific enough to find a relevant Pixabay photograph.
 - Never include photographer names, URLs, or image URLs in imageQuery.
 
 CATEGORY RULES:
@@ -528,7 +572,7 @@ PLACE STRUCTURE:
   "why": "Why this matches the traveller.",
   "bestTime": "General recommended season or period.",
   "highlights": ["Highlight one", "Highlight two"],
-  "imageQuery": "Specific Unsplash search phrase"
+  "imageQuery": "Specific Pixabay search phrase"
 }
 
 DAILY RECOMMENDATION STRUCTURE:
@@ -545,7 +589,7 @@ DAILY RECOMMENDATION STRUCTURE:
   "flightTime": "",
   "stay": "",
   "highlights": ["Highlight one", "Highlight two"],
-  "imageQuery": "Specific Unsplash search phrase"
+  "imageQuery": "Specific Pixabay search phrase"
 }
 
 FINAL CHECK:
@@ -626,7 +670,6 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
         );
       }
 
-      // FIX: Narrow the unknown value before accessing action.
       const action =
         isRecord(rawDailyRec) &&
         typeof rawDailyRec.action === 'string'
@@ -711,46 +754,65 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
   };
 }
 
-function addUnsplashAttributionParams(value: string): string {
-  try {
-    const url = new URL(value);
-
-    url.searchParams.set('utm_source', 'romr');
-    url.searchParams.set('utm_medium', 'referral');
-
-    return url.toString();
-  } catch {
-    return value;
-  }
+function normalizeImageQuery(value: string): string {
+  return value
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 100);
 }
 
-async function searchUnsplash(
-  query: string,
-): Promise<UnsplashImage | null> {
-  const accessKey = process.env.UNSPLASH_ACCESS_KEY;
+function getPixabayPhotographerUrl(
+  username: string | undefined,
+  userId: number | undefined,
+): string {
+  if (
+    username &&
+    typeof userId === 'number' &&
+    Number.isFinite(userId)
+  ) {
+    return `https://pixabay.com/users/${encodeURIComponent(username)}-${userId}/`;
+  }
 
-  if (!accessKey) {
-    console.warn('UNSPLASH_ACCESS_KEY is not configured.');
+  return 'https://pixabay.com/';
+}
+
+async function searchPixabay(
+  query: string,
+): Promise<PixabayImage | null> {
+  const normalizedQuery = normalizeImageQuery(query);
+
+  if (!normalizedQuery) {
     return null;
   }
 
-  const url = new URL(UNSPLASH_API_URL);
+  const cached = getCachedImage(normalizedQuery);
 
-  url.searchParams.set('query', query);
-  url.searchParams.set('per_page', '1');
-  url.searchParams.set('orientation', 'landscape');
-  url.searchParams.set('content_filter', 'high');
+  if (cached !== undefined) {
+    return cached;
+  }
 
-  const response = await fetch(url.toString(), {
-    headers: {
-      Authorization: `Client-ID ${accessKey}`,
-      'Accept-Version': 'v1',
-    },
-  });
+  const apiKey = process.env.PIXABAY_API_KEY;
+
+  if (!apiKey) {
+    console.error('PIXABAY_API_KEY is not configured.');
+    return null;
+  }
+
+  const url = new URL(PIXABAY_API_URL);
+
+  url.searchParams.set('key', apiKey);
+  url.searchParams.set('q', normalizedQuery);
+  url.searchParams.set('image_type', 'photo');
+  url.searchParams.set('orientation', 'horizontal');
+  url.searchParams.set('safesearch', 'true');
+  url.searchParams.set('per_page', '3');
+  url.searchParams.set('min_width', '640');
+
+  const response = await fetch(url.toString());
 
   if (!response.ok) {
     console.error(
-      'Unsplash search failed:',
+      'Pixabay search failed:',
       response.status,
       await response.text(),
     );
@@ -758,41 +820,56 @@ async function searchUnsplash(
     return null;
   }
 
-  const data = (await response.json()) as UnsplashSearchResult;
-  const photo = data.results?.[0];
+  const data = (await response.json()) as PixabaySearchResult;
+const photo = data.hits?.[0];
 
-  if (!photo?.urls?.regular) {
-    return null;
-  }
-
-  return {
-    imageUrl: photo.urls.regular,
-    photographer: photo.user?.name ?? 'Unsplash photographer',
-    photographerUrl: addUnsplashAttributionParams(
-      photo.user?.links?.html ?? 'https://unsplash.com/',
-    ),
-    photoUrl: addUnsplashAttributionParams(
-      photo.links?.html ?? 'https://unsplash.com/',
-    ),
-  };
+if (!photo) {
+  cacheImage(normalizedQuery, null);
+  return null;
 }
 
-async function getUnsplashImage(
+const imageUrl =
+  photo.largeImageURL ?? photo.webformatURL;
+
+if (!imageUrl) {
+  cacheImage(normalizedQuery, null);
+  return null;
+}
+
+  const image: PixabayImage = {
+    imageUrl,
+    photographer: photo.user ?? 'Pixabay contributor',
+    photographerUrl: getPixabayPhotographerUrl(
+      photo.user,
+      photo.user_id,
+    ),
+    photoUrl: photo.pageURL ?? 'https://pixabay.com/',
+  };
+
+  cacheImage(normalizedQuery, image);
+
+  return image;
+}
+
+async function getPixabayImage(
   imageQuery: string,
   title: string,
   location: string,
-): Promise<UnsplashImage | null> {
+): Promise<PixabayImage | null> {
   const primaryQuery =
-    imageQuery.trim() || `${title}, ${location}`;
+    normalizeImageQuery(imageQuery) ||
+    normalizeImageQuery(`${title}, ${location}`);
 
   try {
-    const primary = await searchUnsplash(primaryQuery);
+    const primary = await searchPixabay(primaryQuery);
 
     if (primary) {
       return primary;
     }
 
-    const fallbackQuery = `${title}, ${location}`;
+    const fallbackQuery = normalizeImageQuery(
+      `${title}, ${location}`,
+    );
 
     if (
       fallbackQuery.toLowerCase() ===
@@ -801,9 +878,9 @@ async function getUnsplashImage(
       return null;
     }
 
-    return await searchUnsplash(fallbackQuery);
+    return await searchPixabay(fallbackQuery);
   } catch (error) {
-    console.error('Unsplash request failed:', error);
+    console.error('Pixabay request failed:', error);
     return null;
   }
 }
@@ -819,12 +896,10 @@ async function attachImages(
   const uniquePlaces = new Map<string, ExplorePlace>();
 
   for (const place of places) {
-    const query = (
+    const query = normalizeImageQuery(
       place.imageQuery?.trim() ||
-      `${place.title} ${place.location}`
-    )
-      .toLowerCase()
-      .replace(/\s+/g, ' ');
+        `${place.title} ${place.location}`,
+    ).toLowerCase();
 
     if (!uniquePlaces.has(query)) {
       uniquePlaces.set(query, place);
@@ -832,7 +907,11 @@ async function attachImages(
   }
 
   const jobs = Array.from(uniquePlaces.entries());
-  const imageResults = new Map<string, UnsplashImage | null>();
+
+  const imageResults = new Map<
+    string,
+    PixabayImage | null
+  >();
 
   let nextJob = 0;
 
@@ -846,7 +925,7 @@ async function attachImages(
 
       const [query, place] = jobs[currentIndex];
 
-      const image = await getUnsplashImage(
+      const image = await getPixabayImage(
         place.imageQuery ?? '',
         place.title,
         place.location,
@@ -866,18 +945,17 @@ async function attachImages(
   );
 
   for (const place of places) {
-    const query = (
+    const query = normalizeImageQuery(
       place.imageQuery?.trim() ||
-      `${place.title} ${place.location}`
-    )
-      .toLowerCase()
-      .replace(/\s+/g, ' ');
+        `${place.title} ${place.location}`,
+    ).toLowerCase();
 
     const image = imageResults.get(query) ?? null;
 
     place.imageUrl = image?.imageUrl ?? null;
     place.photographer = image?.photographer ?? null;
-    place.photographerUrl = image?.photographerUrl ?? null;
+    place.photographerUrl =
+      image?.photographerUrl ?? null;
     place.photoUrl = image?.photoUrl ?? null;
   }
 
@@ -911,6 +989,12 @@ export default async function handler(
     if (!apiKey) {
       return res.status(500).json({
         error: 'Groq API key is not configured.',
+      });
+    }
+
+    if (!process.env.PIXABAY_API_KEY) {
+      return res.status(500).json({
+        error: 'Pixabay API key is not configured.',
       });
     }
 
@@ -949,7 +1033,7 @@ export default async function handler(
         ],
 
         // Keep JSON mode for the initial batch.
-        // For the additional batch, let our backend parse and validate the JSON.
+        // The additional batch is parsed and validated by our backend.
         ...(stage === 'initial'
           ? {
               response_format: {
@@ -1028,7 +1112,7 @@ export default async function handler(
 
     const feed = parseFeed(content, stage);
 
-    // Attach Unsplash images independently for each generated batch.
+    // Attach Pixabay images to the generated batch.
     await attachImages(feed);
 
     return res.status(200).json({
