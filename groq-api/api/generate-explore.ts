@@ -623,10 +623,6 @@ function getCategoryLabels(category: Category) {
   };
 }
 
-/**
- * Returns a useful validation explanation instead of silently rejecting
- * recommendations. This makes it easier to identify inconsistent Groq output.
- */
 function getPlaceValidationError(value: unknown): string | null {
   if (!isRecord(value)) {
     return 'The recommendation was not a JSON object.';
@@ -690,13 +686,6 @@ function normalizePlace(
       ? value.detail.trim()
       : '';
 
-  /*
-   * imageQuery is useful but not mandatory.
-   *
-   * If Groq omits it, build the search phrase from the actual
-   * recommendation title and location. This does not create a new
-   * recommendation or add fabricated recommendation details.
-   */
   const suppliedImageQuery =
     typeof value.imageQuery === 'string'
       ? value.imageQuery.trim()
@@ -909,6 +898,10 @@ Return valid JSON only, using this structure:
 }
 
 STRICT OUTPUT REQUIREMENTS:
+- The root JSON object MUST contain a property named "dailyRecs".
+- The root JSON object MUST contain a property named "sections".
+- Never wrap the response inside "data", "feed", or another object.
+- Never rename "dailyRecs" to another property.
 - Return every requested section ID exactly once.
 - Each requested section MUST contain EXACTLY 3 valid places.
 - Do not return fewer places.
@@ -916,8 +909,8 @@ STRICT OUTPUT REQUIREMENTS:
 - Do not add unrelated sections.
 - Do not omit required fields.
 - Every place must have at least one highlight.
-- For initial, return exactly 15 daily recommendations in the requested category order.
-- For nearYou and additional, dailyRecs must be an empty array.
+- For initial, dailyRecs MUST contain exactly 15 recommendations in the requested category order.
+- For nearYou and additional, dailyRecs MUST be an empty array.
 - Do not generate Dev Picks. The backend appends those separately.
 - For Food and Hang Out, use their respective fact labels rather than travel labels.
 - Return JSON only. No markdown fences or explanations.
@@ -943,18 +936,49 @@ function parseFeed(
     parsed = JSON.parse(cleaned);
   } catch {
     console.error(
-      'Groq returned invalid JSON:',
-      cleaned.slice(0, 5000),
+      '[Explore] Groq returned invalid JSON:',
+      cleaned.slice(0, 12000),
     );
 
     throw new Error('The AI returned invalid JSON.');
   }
 
   if (!isRecord(parsed)) {
+    console.error(
+      '[Explore] Parsed Groq response is not an object:',
+      parsed,
+    );
+
     throw new Error(
       'Groq returned an unexpected Explore response.',
     );
   }
+
+  /*
+   * DIAGNOSTIC LOGGING:
+   * This identifies the exact structure Groq returned.
+   */
+
+  console.log('[Explore] Parsed Groq response structure:', {
+    stage,
+    rootKeys: Object.keys(parsed),
+    dailyRecsType: Array.isArray(parsed.dailyRecs)
+      ? 'array'
+      : typeof parsed.dailyRecs,
+    dailyRecsCount: Array.isArray(parsed.dailyRecs)
+      ? parsed.dailyRecs.length
+      : 0,
+    sectionsType: Array.isArray(parsed.sections)
+      ? 'array'
+      : typeof parsed.sections,
+    sectionsCount: Array.isArray(parsed.sections)
+      ? parsed.sections.length
+      : 0,
+  });
+
+  console.log('[Explore] Parsed Groq dailyRecs:', parsed.dailyRecs);
+
+  console.log('[Explore] Parsed Groq sections:', parsed.sections);
 
   const rawDaily = Array.isArray(parsed.dailyRecs)
     ? parsed.dailyRecs
@@ -968,8 +992,20 @@ function parseFeed(
 
   if (stage === 'initial') {
     if (rawDaily.length !== 15) {
+      console.error('[Explore] Daily Recs count mismatch:', {
+        expected: 15,
+        received: rawDaily.length,
+        rootKeys: Object.keys(parsed),
+        dailyRecsPresent: Object.prototype.hasOwnProperty.call(
+          parsed,
+          'dailyRecs',
+        ),
+        dailyRecsValue: parsed.dailyRecs,
+        responsePreview: cleaned.slice(0, 20000),
+      });
+
       throw new Error(
-        `Daily Recs generation was incomplete. Expected 15 recommendations but received ${rawDaily.length}.`,
+        `Daily Recs generation was incomplete. Expected 15 recommendations but received ${rawDaily.length}. Groq root keys: ${Object.keys(parsed).join(', ') || 'none'}. Check the Vercel logs for the raw Groq response.`,
       );
     }
 
@@ -1015,12 +1051,6 @@ function parseFeed(
       `The ${stage} stage unexpectedly returned Daily Recs.`,
     );
   }
-
-  /*
-   * Every stage must return all three requested sections.
-   * Each section must contain exactly three valid places.
-   * No fallback content is inserted.
-   */
 
   const expectedIds = getStageSectionIds(stage);
   const sections: ExploreSection[] = [];
@@ -1111,11 +1141,6 @@ function parseFeed(
       `The ${stage} stage returned unexpected or missing sections. Expected ${expectedIds.length}, received ${rawSections.length}.`,
     );
   }
-
-  /*
-   * Dev Picks are added only during the additional stage.
-   * They are included in image attachment below.
-   */
 
   if (stage === 'additional') {
     sections.push(...createDevPickSections());
@@ -1260,14 +1285,6 @@ async function getPixabayImage(
     `${place.title} ${place.location}`,
   );
 
-  /*
-   * Try the AI's specific image query first.
-   * If that query has no results, retry using the actual
-   * recommendation name and location.
-   *
-   * This does not substitute an unrelated image.
-   */
-
   const primaryImage = await searchPixabay(primaryQuery);
 
   if (primaryImage) return primaryImage;
@@ -1354,11 +1371,6 @@ async function attachImages(
       () => worker(),
     ),
   );
-
-  /*
-   * Attach an image to every single place.
-   * Any missing image causes the whole request to fail.
-   */
 
   for (const place of places) {
     const query = normalizeImageQuery(
@@ -1515,7 +1527,7 @@ async function requestGroqFeed(
               homeCity: preferences.homeCity,
               homeCountry: preferences.homeCountry,
             },
-            instruction: `Generate only the ${stage} batch. Follow every required section and recommendation count. Return valid JSON.`,
+            instruction: `Generate only the ${stage} batch. Follow every required section and recommendation count. Return valid JSON. For the initial stage, the dailyRecs array must contain exactly 15 complete recommendation objects.`,
           }),
         },
       ],
@@ -1538,7 +1550,7 @@ async function requestGroqFeed(
     result = JSON.parse(responseText) as GroqResponse;
   } catch {
     console.error(
-      'Groq returned a non-JSON API response:',
+      '[Explore] Groq returned a non-JSON API response:',
       responseText,
     );
 
@@ -1548,7 +1560,7 @@ async function requestGroqFeed(
   }
 
   if (!response.ok) {
-    console.error('Groq API error:', result);
+    console.error('[Explore] Groq API error:', result);
 
     throw new Error(
       result.error?.message ??
@@ -1559,21 +1571,109 @@ async function requestGroqFeed(
   const choice = result.choices?.[0];
   const content = choice?.message?.content;
 
-  console.log('Groq generation finished:', {
+  console.log('[Explore] Groq generation finished:', {
     stage,
     finishReason: choice?.finish_reason,
     contentLength: content?.length ?? 0,
+    hasContent: !!content?.trim(),
   });
 
   if (!content?.trim()) {
+    console.error('[Explore] Groq returned no message content:', {
+      stage,
+      choice,
+      apiResponse: responseText.slice(0, 12000),
+    });
+
     throw new Error(
       'The AI returned an empty Explore feed.',
     );
   }
 
   if (choice?.finish_reason === 'length') {
+    console.error('[Explore] Groq hit its output token limit:', {
+      stage,
+      contentLength: content.length,
+      contentPreview: content.slice(0, 12000),
+    });
+
     throw new Error(
       'Groq reached its output token limit before completing this batch.',
+    );
+  }
+
+  /*
+   * IMPORTANT DIAGNOSTICS:
+   *
+   * These logs let us inspect the actual response from Groq
+   * before parseFeed validates it.
+   */
+
+  console.log(
+    '[Explore] RAW GROQ CONTENT:',
+    content.slice(0, 20000),
+  );
+
+  try {
+    const parsedContent: unknown = JSON.parse(
+      content
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, '')
+        .trim(),
+    );
+
+    if (isRecord(parsedContent)) {
+      console.log('[Explore] GROQ ROOT KEYS:', {
+        stage,
+        keys: Object.keys(parsedContent),
+      });
+
+      console.log('[Explore] GROQ DAILY RECS DIAGNOSTIC:', {
+        stage,
+        dailyRecsExists: Object.prototype.hasOwnProperty.call(
+          parsedContent,
+          'dailyRecs',
+        ),
+        dailyRecsIsArray: Array.isArray(
+          parsedContent.dailyRecs,
+        ),
+        dailyRecsCount: Array.isArray(
+          parsedContent.dailyRecs,
+        )
+          ? parsedContent.dailyRecs.length
+          : null,
+        dailyRecsValue: parsedContent.dailyRecs,
+      });
+
+      console.log('[Explore] GROQ SECTIONS DIAGNOSTIC:', {
+        sectionsExists: Object.prototype.hasOwnProperty.call(
+          parsedContent,
+          'sections',
+        ),
+        sectionsIsArray: Array.isArray(
+          parsedContent.sections,
+        ),
+        sectionsCount: Array.isArray(
+          parsedContent.sections,
+        )
+          ? parsedContent.sections.length
+          : null,
+      });
+    } else {
+      console.error(
+        '[Explore] Groq JSON root was not an object:',
+        parsedContent,
+      );
+    }
+  } catch (error) {
+    console.error(
+      '[Explore] Could not inspect Groq content as JSON:',
+      error,
+    );
+
+    console.error(
+      '[Explore] Unparsed Groq content:',
+      content.slice(0, 20000),
     );
   }
 
