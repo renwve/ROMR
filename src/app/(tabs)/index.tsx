@@ -67,7 +67,8 @@ function isValidExploreFeed(
     return false;
   }
 
-  if (feed.dailyRecs.length !== 15) {
+  // A short batch (fewer than 15) is fine; none at all isn't.
+  if (feed.dailyRecs.length === 0 || feed.dailyRecs.length > 15) {
     return false;
   }
 
@@ -133,9 +134,9 @@ function isValidExploreFeed(
   }
 
   return (
-    categoryCounts.Travel === 5 &&
-    categoryCounts.Food === 5 &&
-    categoryCounts['Hang Out'] === 5
+    categoryCounts.Travel <= 5 &&
+    categoryCounts.Food <= 5 &&
+    categoryCounts['Hang Out'] <= 5
   );
 }
 

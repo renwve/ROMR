@@ -8,7 +8,6 @@ import { useNavBarLock } from '@/components/NavBarLock';
 import { SavedHeader, StatusBarSpace } from '@/components/PageHeader';
 import { RubberBandScrollView } from '@/components/RubberBandScrollView';
 import { SLIDE } from '@/constants/motion';
-import { PlaceSection } from '@/features/explore/PlaceSection';
 import { CollectionCard } from '@/features/saved/CollectionCard';
 import { CollectionMenu } from '@/features/saved/CollectionMenu';
 import { useCollections } from '@/features/saved/CollectionsContext';
@@ -22,8 +21,7 @@ const PLACEHOLDER_COUNT = '+99';
 const LEAVE = FadeOut.duration(200);
 const CLOSE_UP = LinearTransition.duration(SLIDE.duration);
 
-// Figma "Saved": the user's collections of saved plans, then suggestions
-// based on what they've saved. The Everything Collection always comes first;
+// Figma "Saved": the user's collections of saved plans. The Everything Collection always comes first;
 // collections the user makes with the header's plus follow it, newest first,
 // and can be swiped left to delete. Holding any of them opens its menu
 // (Figma "Saved - Edit Collection").
@@ -88,10 +86,6 @@ export default function SavedScreen() {
             </Animated.View>
           ))}
         </View>
-        {/* Placeholder suggestions until there's a backend to base them on. */}
-        <Animated.View layout={CLOSE_UP}>
-          <PlaceSection title="Based On Your Saves" subtitle="You’ll love what we found" />
-        </Animated.View>
       </RubberBandScrollView>
       {menu ? (
         <CollectionMenu

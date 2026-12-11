@@ -148,9 +148,14 @@ function validateStageFeed(
   }
 
   if (stage === 'initial') {
-    if (feed.dailyRecs.length !== DAILY_REC_COUNT) {
+    // Groq sometimes returns a few fewer than DAILY_REC_COUNT. That's fine:
+    // the Explore page just shows fewer cards. Only none at all is an error.
+    if (
+      feed.dailyRecs.length === 0 ||
+      feed.dailyRecs.length > DAILY_REC_COUNT
+    ) {
       throw new Error(
-        `Daily Recs generation was incomplete: expected ${DAILY_REC_COUNT}, received ${feed.dailyRecs.length}.`,
+        `Daily Recs generation was incomplete: expected up to ${DAILY_REC_COUNT}, received ${feed.dailyRecs.length}.`,
       );
     }
 
@@ -165,9 +170,9 @@ function validateStageFeed(
         (rec) => rec.category === category,
       );
 
-      if (categoryRecs.length !== expectedCounts[category]) {
+      if (categoryRecs.length > expectedCounts[category]) {
         throw new Error(
-          `Daily Recs generation was incomplete for ${category}: expected 5, received ${categoryRecs.length}.`,
+          `Daily Recs generation returned too many for ${category}: expected at most 5, received ${categoryRecs.length}.`,
         );
       }
 

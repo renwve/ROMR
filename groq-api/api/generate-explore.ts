@@ -1159,30 +1159,58 @@ function parseFeed(
   const dailyRecs: ExplorePlace[] = [];
 
   if (stage === 'initial') {
-    if (rawDaily.length !== 15) {
-      console.error('[Explore] Daily Recs count mismatch:', {
-        expected: 15,
-        received: rawDaily.length,
+    /*
+     * Groq sometimes returns fewer than 15. Keep whatever complete Daily Recs
+     * it gave rather than failing: each one is filed under the category it
+     * declares (falling back to its position in the requested order), and
+     * each category is capped at 5. The app shows fewer cards for a short
+     * category. Only an empty batch is an error, so the request is retried.
+     */
+    if (rawDaily.length === 0) {
+      console.error('[Explore] Daily Recs came back empty:', {
         rootKeys: Object.keys(parsed),
-        dailyRecsPresent: true,
-        dailyRecsValue: parsed.dailyRecs,
         responsePreview: cleaned.slice(0, 20000),
       });
 
       throw new Error(
-        `Daily Recs generation was incomplete. Expected 15 recommendations but received ${rawDaily.length}. Check the Vercel logs for the raw Groq response.`,
+        'Daily Recs generation returned no recommendations. Check the Vercel logs for the raw Groq response.',
       );
     }
 
-    const dailyCategories: Category[] = [
+    if (rawDaily.length !== 15) {
+      console.warn('[Explore] Daily Recs count mismatch, using what was returned:', {
+        expected: 15,
+        received: rawDaily.length,
+      });
+    }
+
+    const positionalCategories: Category[] = [
       ...Array<Category>(5).fill('Travel'),
       ...Array<Category>(5).fill('Food'),
       ...Array<Category>(5).fill('Hang Out'),
     ];
 
-    for (let index = 0; index < 15; index += 1) {
-      const category = dailyCategories[index];
+    const perCategory: Record<Category, number> = {
+      Travel: 0,
+      Food: 0,
+      'Hang Out': 0,
+    };
+
+    for (let index = 0; index < rawDaily.length; index += 1) {
       const rawPlace = rawDaily[index];
+
+      const declared =
+        isRecord(rawPlace) &&
+        (rawPlace.category === 'Travel' ||
+          rawPlace.category === 'Food' ||
+          rawPlace.category === 'Hang Out')
+          ? rawPlace.category
+          : null;
+
+      const category = declared ?? positionalCategories[index];
+
+      // Past 15, or past 5 in one category: drop the extras.
+      if (!category || perCategory[category] >= 5) continue;
 
       const validationError =
         getPlaceValidationError(rawPlace);
@@ -1209,6 +1237,7 @@ function parseFeed(
 
       place.action = 'Start Planning';
 
+      perCategory[category] += 1;
       dailyRecs.push(place);
     }
   } else if (rawDaily.length > 0) {
@@ -1774,7 +1803,36 @@ function validateGeneratedFeed(
 /* GROQ REQUEST                                                               */
 /* -------------------------------------------------------------------------- */
 
+/*
+ * The model occasionally returns a short batch (e.g. 13 Daily Recs instead of
+ * 15). That's random, so a fresh attempt usually fixes it: try up to 3 times
+ * before giving up. Still ONE Groq request per attempt, never split.
+ */
+const MAX_GROQ_ATTEMPTS = 3;
+
 async function requestGroqFeed(
+  apiKey: string,
+  preferences: ExploreRequest,
+): Promise<ExploreFeed> {
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= MAX_GROQ_ATTEMPTS; attempt += 1) {
+    try {
+      return await requestGroqFeedOnce(apiKey, preferences);
+    } catch (error) {
+      lastError = error;
+
+      console.error(
+        `[Explore] Groq attempt ${attempt}/${MAX_GROQ_ATTEMPTS} failed:`,
+        error,
+      );
+    }
+  }
+
+  throw lastError;
+}
+
+async function requestGroqFeedOnce(
   apiKey: string,
   preferences: ExploreRequest,
 ): Promise<ExploreFeed> {
