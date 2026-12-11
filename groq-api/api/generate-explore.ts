@@ -1055,6 +1055,7 @@ ${stage === 'initial'
 /* GROQ RESPONSE PARSING                                                       */
 /* -------------------------------------------------------------------------- */
 
+
 function parseFeed(content: string, stage: Stage): ExploreFeed {
   const cleaned = content
     .replace(/^```(?:json)?\s*/i, '')
@@ -1094,10 +1095,14 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
 
   const dailyRecs: ExplorePlace[] = [];
 
+  /* ---------------------------------------------------------------------- */
+  /* DAILY RECOMMENDATIONS                                                   */
+  /* ---------------------------------------------------------------------- */
+
   if (stage === 'initial') {
     if (rawDailyRecs.length < 15) {
       console.warn(
-        `Groq returned ${rawDailyRecs.length} daily recommendations instead of 15. Missing or invalid recommendations will be filled with fallback entries.`,
+        `Groq returned ${rawDailyRecs.length} daily recommendations instead of 15. Filling missing recommendations with fallback entries.`,
       );
     }
 
@@ -1116,8 +1121,8 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
     for (let index = 0; index < 15; index += 1) {
       const category = categories[index];
       const rawDailyRec = rawDailyRecs[index];
-
       const categoryIndex = categoryIndexes[category];
+
       categoryIndexes[category] += 1;
 
       let place = normalizePlace(
@@ -1152,7 +1157,17 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
     }
   }
 
+  /* ---------------------------------------------------------------------- */
+  /* SECTIONS                                                                */
+  /* ---------------------------------------------------------------------- */
+
   const sections: ExploreSection[] = [];
+
+  const categorySectionIndexes: Record<Category, number> = {
+    Travel: 0,
+    Food: 0,
+    'Hang Out': 0,
+  };
 
   for (const id of expectedIds) {
     const definition = SECTION_DEFINITIONS.find(
@@ -1163,31 +1178,91 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
       throw new Error(`Unknown internal section ID: ${id}.`);
     }
 
-    const rawSection = rawSections.find(
-      (section) => isRecord(section) && section.id === id,
+    const category = definition.category;
+    const categorySectionIndex =
+      categorySectionIndexes[category];
+
+    categorySectionIndexes[category] += 1;
+
+    // First try the exact section ID.
+    // If Groq omitted or changed the ID, try matching its title
+    // and category instead.
+    let rawSection = rawSections.find(
+      (section) =>
+        isRecord(section) && section.id === id,
     );
 
-    if (!isRecord(rawSection)) {
-      throw new Error(
-        `Groq did not return the required section "${id}".`,
+    if (!rawSection) {
+      rawSection = rawSections.find((section) => {
+        if (!isRecord(section)) return false;
+
+        const titleMatches =
+          typeof section.title === 'string' &&
+          section.title.trim().toLowerCase() ===
+            definition.title.toLowerCase();
+
+        const categoryMatches =
+          typeof section.category === 'string'
+            ? section.category === category
+            : true;
+
+        return titleMatches && categoryMatches;
+      });
+
+      if (rawSection) {
+        console.warn(
+          `Groq returned the section "${definition.title}" without the expected ID "${id}". Matched it using its title instead.`,
+        );
+      }
+    }
+
+    let places: ExplorePlace[] = [];
+
+    if (isRecord(rawSection)) {
+      const rawPlaces = Array.isArray(rawSection.places)
+        ? rawSection.places
+        : [];
+
+      places = rawPlaces
+        .map((place, index) =>
+          normalizePlace(place, category, index),
+        )
+        .filter(
+          (place): place is ExplorePlace => place !== null,
+        )
+        .slice(0, 3);
+    } else {
+      console.warn(
+        `Groq did not return the required section "${id}". Using fallback recommendations.`,
       );
     }
 
-    const rawPlaces = Array.isArray(rawSection.places)
-      ? rawSection.places
-      : [];
+    // Fill missing or invalid places instead of failing the feed.
+    const fallbackPlaces =
+      FALLBACK_RECOMMENDATIONS[category];
 
-    const places = rawPlaces
-      .map((place, index) =>
-        normalizePlace(place, definition.category, index),
-      )
-      .filter(
-        (place): place is ExplorePlace => place !== null,
-      );
+    const fallbackStartIndex = categorySectionIndex * 3;
 
-    if (places.length < 3) {
-      throw new Error(
-        `Groq returned only ${places.length} valid places for "${definition.title}". Expected 3.`,
+    for (
+      let index = places.length;
+      index < 3;
+      index += 1
+    ) {
+      const fallbackIndex =
+        (fallbackStartIndex + index) %
+        fallbackPlaces.length;
+
+      const fallback = fallbackPlaces[fallbackIndex];
+
+      places.push({
+        ...fallback,
+        id: `${definition.id}-${fallback.id}`,
+        highlights: [...fallback.highlights],
+        action: 'Start Planning',
+      });
+
+      console.warn(
+        `Filled "${definition.title}" with fallback place: ${fallback.title}`,
       );
     }
 
@@ -1197,10 +1272,11 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
       subtitle: definition.subtitle,
       category: definition.category,
       refine: definition.refine,
-      places: places.slice(0, 3),
+      places,
     });
   }
 
+  // Always append the fixed Dev Picks after regular additional sections.
   if (stage === 'additional') {
     sections.push(...createDevPickSections());
   }
@@ -1210,6 +1286,7 @@ function parseFeed(content: string, stage: Stage): ExploreFeed {
     sections,
   };
 }
+
 
 /* -------------------------------------------------------------------------- */
 /* PIXABAY IMAGE SEARCH                                                       */
