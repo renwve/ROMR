@@ -943,13 +943,21 @@ export default async function handler(
               instruction:
                 stage === 'initial'
                   ? 'Generate the initial Explore batch: 15 daily recommendations in the required order and exactly the three initial sections. Return only valid JSON.'
-                  : 'Generate only the six additional sections. Do not regenerate daily recommendations. Return only valid JSON.',
+                  : 'Generate only the six additional sections. Return exactly six sections with three places each and an empty dailyRecs array. Return valid JSON only.',
             }),
           },
         ],
-        response_format: {
-          type: 'json_object',
-        },
+
+        // Keep JSON mode for the initial batch.
+        // For the additional batch, let our backend parse and validate the JSON.
+        ...(stage === 'initial'
+          ? {
+              response_format: {
+                type: 'json_object',
+              },
+            }
+          : {}),
+
         include_reasoning: false,
         reasoning_effort: 'low',
         max_completion_tokens:
