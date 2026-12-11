@@ -51,6 +51,13 @@ const EMPTY_FEED: GeneratedExploreFeed = {
   complete: false,
 };
 
+/**
+ * Checks the structure and required content of the feed.
+ *
+ * Images are deliberately NOT required here. Pixabay can return
+ * rate-limit or no-result responses, and those should not prevent
+ * the Explore feed from displaying.
+ */
 function isValidExploreFeed(
   value: unknown,
 ): value is GeneratedExploreFeed {
@@ -99,26 +106,6 @@ function isValidExploreFeed(
     ) {
       return false;
     }
-
-    if (
-      section.places.some(
-        (place) =>
-          typeof place.imageUrl !== 'string' ||
-          !place.imageUrl.trim(),
-      )
-    ) {
-      return false;
-    }
-  }
-
-  if (
-    feed.dailyRecs.some(
-      (rec) =>
-        typeof rec.imageUrl !== 'string' ||
-        !rec.imageUrl.trim(),
-    )
-  ) {
-    return false;
   }
 
   const categoryCounts: Record<Category, number> = {
@@ -137,6 +124,25 @@ function isValidExploreFeed(
     categoryCounts.Travel <= 5 &&
     categoryCounts.Food <= 5 &&
     categoryCounts['Hang Out'] <= 5
+  );
+}
+
+/**
+ * Checks whether every place in the feed has a usable image.
+ * Used only to decide whether the feed is safe to cache as complete.
+ */
+function hasAllFeedImages(
+  feed: GeneratedExploreFeed,
+): boolean {
+  const allPlaces = [
+    ...feed.dailyRecs,
+    ...feed.sections.flatMap((section) => section.places),
+  ];
+
+  return allPlaces.every(
+    (place) =>
+      typeof place.imageUrl === 'string' &&
+      place.imageUrl.trim().length > 0,
   );
 }
 
@@ -201,7 +207,11 @@ export default function ExploreScreen() {
         let homeCountry: string | undefined;
 
         /*
-         * Resolve the user's home location.
+         * Resolve the user's home location using GPS
+         * when location permission has been granted.
+         *
+         * If GPS is unavailable or permission was declined,
+         * the backend can use Vercel's approximate IP location.
          */
         if (
           preferences.location === 'granted' &&
@@ -248,7 +258,8 @@ export default function ExploreScreen() {
           `${EXPLORE_CACHE_KEY}:${cacheIdentity}`;
 
         /*
-         * Only load a fully generated, fully imaged cache.
+         * Only load a structurally complete feed with
+         * all images successfully attached from cache.
          */
         const cached = await AsyncStorage.getItem(cacheKey);
 
@@ -258,7 +269,10 @@ export default function ExploreScreen() {
           try {
             const parsed: unknown = JSON.parse(cached);
 
-            if (isValidExploreFeed(parsed)) {
+            if (
+              isValidExploreFeed(parsed) &&
+              hasAllFeedImages(parsed)
+            ) {
               setGeneratedContent(
                 mapGeneratedContent(parsed),
               );
@@ -296,6 +310,9 @@ export default function ExploreScreen() {
          * - Travel Newly Discovered
          * - Food Just Opened
          * - Hang Out Just Opened
+         *
+         * The backend allocates up to 17 new Pixabay
+         * image searches to this initial batch.
          */
 
         console.log(
@@ -313,6 +330,8 @@ export default function ExploreScreen() {
 
         let combinedFeed = initialFeed;
 
+        // Display the initial feed immediately, even if
+        // some places do not have images yet.
         setGeneratedContent(
           mapGeneratedContent(combinedFeed),
         );
@@ -322,11 +341,38 @@ export default function ExploreScreen() {
         );
 
         /*
+         * Find up to 7 initial places that still need images.
+         *
+         * These places are sent with REQUEST 2 so the backend
+         * can use its remaining image-search allocation to
+         * complete some of the initial feed's missing images.
+         */
+        const pendingInitialPlaces = [
+          ...initialFeed.dailyRecs,
+          ...initialFeed.sections.flatMap(
+            (section) => section.places,
+          ),
+        ]
+          .filter(
+            (place) =>
+              typeof place.imageUrl !== 'string' ||
+              !place.imageUrl.trim(),
+          )
+          .slice(0, 7);
+
+        console.log(
+          `ROMR: ${pendingInitialPlaces.length} initial places need image completion`,
+        );
+
+        /*
          * REQUEST 2:
          *
          * - Travel Near You
          * - Food Near You
          * - Hang Out Near You
+         *
+         * Also sends up to 7 initial places without images.
+         * The backend returns imageUpdates for those places.
          */
 
         console.log(
@@ -338,6 +384,7 @@ export default function ExploreScreen() {
             onboardingData,
             homeCity,
             homeCountry,
+            pendingInitialPlaces,
           );
 
         if (cancelled) return;
@@ -347,6 +394,8 @@ export default function ExploreScreen() {
           nearYouFeed,
         );
 
+        // Display the Near You sections and any image
+        // updates returned for the initial batch.
         setGeneratedContent(
           mapGeneratedContent(combinedFeed),
         );
@@ -391,25 +440,43 @@ export default function ExploreScreen() {
         };
 
         /*
-         * Verify the entire feed before caching it.
+         * Validate the actual feed structure.
+         * Missing images do not make the feed invalid.
          */
         if (!isValidExploreFeed(completeFeed)) {
           throw new Error(
-            'The final Explore feed is incomplete or is missing images.',
+            'The final Explore feed is structurally incomplete.',
           );
         }
 
+        // Always display a structurally valid feed.
         setGeneratedContent(
           mapGeneratedContent(completeFeed),
         );
 
-        await AsyncStorage.setItem(
-          cacheKey,
-          JSON.stringify(completeFeed),
-        );
+        /*
+         * Only cache when every place has an image.
+         *
+         * If some images are missing, the feed remains
+         * visible but will be regenerated on the next load.
+         */
+        if (hasAllFeedImages(completeFeed)) {
+          await AsyncStorage.setItem(
+            cacheKey,
+            JSON.stringify(completeFeed),
+          );
+
+          console.log(
+            'ROMR: complete Explore feed cached successfully',
+          );
+        } else {
+          console.warn(
+            'ROMR: Explore feed displayed, but not cached because some images are missing',
+          );
+        }
 
         console.log(
-          'ROMR: all Explore categories, sections, Daily Recs, Dev Picks, and images generated successfully',
+          'ROMR: all Explore sections, Daily Recs, and Dev Picks generated',
         );
       } catch (error) {
         console.error(
@@ -481,7 +548,8 @@ export default function ExploreScreen() {
                 <ExploreFeed
                   key={option}
                   content={
-                    content ?? mapGeneratedContent(EMPTY_FEED)[option]!
+                    content ??
+                    mapGeneratedContent(EMPTY_FEED)[option]!
                   }
                   active={option === category}
                   enterFrom={enterFrom}

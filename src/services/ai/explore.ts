@@ -54,6 +54,7 @@ export type GeneratedSection = {
 export type GeneratedExploreFeed = {
   dailyRecs: GeneratedDailyRec[];
   sections: GeneratedSection[];
+  imageUpdates?: GeneratedPlace[];
   generatedAt: string;
   complete: boolean;
 };
@@ -63,6 +64,7 @@ type ExploreAPIResult = {
     dailyRecs: GeneratedDailyRec[];
     sections: GeneratedSection[];
   };
+  imageUpdates?: GeneratedPlace[];
   stage?: ExploreStage;
   generatedAt?: string;
   error?: string;
@@ -125,11 +127,7 @@ function validatePlace(
     );
   }
 
-  if (!hasImage(place)) {
-    throw new Error(
-      `${description}: "${place.title}" is missing its Pixabay image.`,
-    );
-  }
+  // Images are optional. Pixabay failures must not invalidate a feed.
 }
 
 function validateStageFeed(
@@ -177,11 +175,7 @@ function validateStageFeed(
       }
 
       categoryRecs.forEach((rec) => {
-        validatePlace(
-          rec,
-          category,
-          `${category} Daily Recs`,
-        );
+        validatePlace(rec, category, `${category} Daily Recs`);
 
         if (
           typeof rec.action !== 'string' ||
@@ -249,6 +243,7 @@ async function requestExploreStage(
   homeCity: string | null | undefined,
   homeCountry: string | null | undefined,
   stage: ExploreStage,
+  pendingPlaces: GeneratedPlace[] = [],
 ): Promise<GeneratedExploreFeed> {
   const response = await fetch(EXPLORE_API_URL, {
     method: 'POST',
@@ -260,9 +255,19 @@ async function requestExploreStage(
       destinations: onboarding.destinations,
       travelScope: onboarding.travelScope,
       travellerTypes: onboarding.travellerTypes,
-      homeCity: homeCity ?? null,
-      homeCountry: homeCountry ?? null,
+
+      // null means no GPS-derived location was available.
+      // The backend then attempts Vercel IP-location fallback.
+      homeCity: homeCity?.trim() || null,
+      homeCountry: homeCountry?.trim() || null,
+
       stage,
+
+      ...(stage === 'nearYou'
+        ? {
+            pendingPlaces: pendingPlaces.slice(0, 7),
+          }
+        : {}),
     }),
   });
 
@@ -296,6 +301,9 @@ async function requestExploreStage(
   return {
     dailyRecs: result.feed.dailyRecs,
     sections: result.feed.sections,
+    imageUpdates: Array.isArray(result.imageUpdates)
+      ? result.imageUpdates
+      : [],
     generatedAt:
       result.generatedAt ?? new Date().toISOString(),
     complete: false,
@@ -319,12 +327,14 @@ export function generateExploreNearYouFeed(
   onboarding: ExploreOnboardingData,
   homeCity?: string | null,
   homeCountry?: string | null,
+  pendingPlaces: GeneratedPlace[] = [],
 ): Promise<GeneratedExploreFeed> {
   return requestExploreStage(
     onboarding,
     homeCity,
     homeCountry,
     'nearYou',
+    pendingPlaces,
   );
 }
 
@@ -346,20 +356,66 @@ export function mergeGeneratedExploreFeeds(
 ): GeneratedExploreFeed {
   const dailyRecs = new Map<string, GeneratedDailyRec>();
   const sections = new Map<string, GeneratedSection>();
+  const imageUpdates = new Map<string, GeneratedPlace>();
 
   for (const feed of feeds) {
     for (const rec of feed.dailyRecs) {
-      dailyRecs.set(rec.id, rec);
+      dailyRecs.set(rec.id, { ...rec });
     }
 
     for (const section of feed.sections) {
-      sections.set(section.id, section);
+      sections.set(section.id, {
+        ...section,
+        places: section.places.map((place) => ({ ...place })),
+      });
     }
+
+    for (const update of feed.imageUpdates ?? []) {
+      if (hasImage(update)) {
+        imageUpdates.set(update.id, update);
+      }
+    }
+  }
+
+  // Apply pending image updates to Daily Recs.
+  for (const [id, rec] of dailyRecs) {
+    const update = imageUpdates.get(id);
+
+    if (!update) continue;
+
+    dailyRecs.set(id, {
+      ...rec,
+      imageUrl: update.imageUrl,
+      photographer: update.photographer,
+      photographerUrl: update.photographerUrl,
+      photoUrl: update.photoUrl,
+    });
+  }
+
+  // Apply pending image updates to section places.
+  for (const [sectionId, section] of sections) {
+    sections.set(sectionId, {
+      ...section,
+      places: section.places.map((place) => {
+        const update = imageUpdates.get(place.id);
+
+        if (!update) return place;
+
+        return {
+          ...place,
+          imageUrl: update.imageUrl,
+          photographer: update.photographer,
+          photographerUrl: update.photographerUrl,
+          photoUrl: update.photoUrl,
+        };
+      }),
+    });
   }
 
   return {
     dailyRecs: [...dailyRecs.values()],
     sections: [...sections.values()],
+    imageUpdates: [],
     generatedAt: new Date().toISOString(),
     complete: false,
   };
@@ -375,8 +431,8 @@ function toDailyRec(
     detail: place.detail,
     action: place.action ?? 'Start Planning',
     developer: place.developer,
-    image: place.imageUrl
-      ? { uri: place.imageUrl }
+    image: hasImage(place)
+      ? { uri: place.imageUrl as string }
       : undefined,
     context: {
       id: place.id,
@@ -391,7 +447,9 @@ function toDailyRec(
       flightTimeLabel: place.flightTimeLabel,
       stayLabel: place.stayLabel,
       highlights: place.highlights,
-      imageUrl: place.imageUrl ?? undefined,
+      imageUrl: hasImage(place)
+        ? place.imageUrl ?? undefined
+        : undefined,
       photographer: place.photographer ?? undefined,
       photographerUrl: place.photographerUrl ?? undefined,
       photoUrl: place.photoUrl ?? undefined,
@@ -403,12 +461,8 @@ function createCategorySections(
   category: Category,
   generatedSections: GeneratedSection[],
 ): ExploreSection[] {
-  /*
-   * Keep every locally defined section container.
-   * Start with empty places so old static sample content
-   * cannot be mistaken for generated recommendations.
-   */
-
+  // Keep every locally defined section container, but clear
+  // static sample places before generated content is inserted.
   const sections: ExploreSection[] =
     EXPLORE_SECTIONS[category].map((section) => ({
       ...section,
@@ -417,17 +471,13 @@ function createCategorySections(
     }));
 
   for (const generatedSection of generatedSections) {
-    if (generatedSection.category !== category) {
-      continue;
-    }
+    if (generatedSection.category !== category) continue;
 
     const targetIndex = sections.findIndex(
       (section) => section.id === generatedSection.id,
     );
 
-    if (targetIndex === -1) {
-      continue;
-    }
+    if (targetIndex === -1) continue;
 
     sections[targetIndex] = {
       ...sections[targetIndex],

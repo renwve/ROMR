@@ -10,15 +10,6 @@ const CATEGORIES = ['Travel', 'Food', 'Hang Out'] as const;
 type Category = (typeof CATEGORIES)[number];
 type Stage = 'initial' | 'nearYou' | 'additional';
 
-type ExploreRequest = {
-  destinations: string[];
-  travelScope: string[];
-  travellerTypes: string[];
-  homeCity: string | null;
-  homeCountry: string | null;
-  stage: Stage;
-};
-
 type ExplorePlace = {
   id: string;
   title: string;
@@ -56,24 +47,22 @@ type ExploreFeed = {
   sections: ExploreSection[];
 };
 
+type ExploreRequest = {
+  destinations: string[];
+  travelScope: string[];
+  travellerTypes: string[];
+  homeCity: string | null;
+  homeCountry: string | null;
+  stage: Stage;
+  pendingPlaces: ExplorePlace[];
+};
+
 type SectionDefinition = {
   id: string;
   category: Category;
   title: string;
   subtitle: string;
   refine: boolean;
-};
-
-type GroqResponse = {
-  choices?: Array<{
-    finish_reason?: string | null;
-    message?: {
-      content?: string | null;
-    };
-  }>;
-  error?: {
-    message?: string;
-  };
 };
 
 type PixabayPhoto = {
@@ -91,8 +80,48 @@ type PixabayImage = {
   photoUrl: string;
 };
 
+type IpLocation = {
+  homeCity: string | null;
+  homeCountry: string | null;
+};
+
+type GroqResponse = {
+  choices?: Array<{
+    finish_reason?: string | null;
+    message?: {
+      content?: string | null;
+    };
+  }>;
+  error?: {
+    message?: string;
+    code?: string;
+    type?: string;
+  };
+};
+
 /* -------------------------------------------------------------------------- */
-/* SECTION DEFINITIONS                                                        */
+/* SETTINGS                                                                   */
+/* -------------------------------------------------------------------------- */
+
+const MAX_RATE_LIMIT_RETRIES = 1;
+const MAX_RATE_LIMIT_WAIT_MS = 8000;
+
+const IMAGE_CACHE_TTL = 24 * 60 * 60 * 1000;
+const EMPTY_CACHE_TTL = 15 * 60 * 1000;
+
+const ALLOWED_SCOPES = ['Local', 'Domestic', 'International'];
+
+const ALLOWED_TRAVELLER_TYPES = [
+  'Frequent Traveler',
+  'Local Discovery Demon',
+  'Sight Seer',
+  'Experience Seeker',
+  'Food Lover',
+  'Entertainment Driven',
+];
+
+/* -------------------------------------------------------------------------- */
+/* SECTIONS                                                                   */
 /* -------------------------------------------------------------------------- */
 
 const SECTION_DEFINITIONS: SectionDefinition[] = [
@@ -179,31 +208,11 @@ const ADDITIONAL_SECTION_IDS = [
   'hangout-relaxing-spaces',
 ];
 
-const ALLOWED_SCOPES = [
-  'Local',
-  'Domestic',
-  'International',
-];
-
-const ALLOWED_TRAVELLER_TYPES = [
-  'Frequent Traveler',
-  'Local Discovery Demon',
-  'Sight Seer',
-  'Experience Seeker',
-  'Food Lover',
-  'Entertainment Driven',
-];
-
-const IMAGE_CACHE_TTL = 24 * 60 * 60 * 1000;
-const EMPTY_CACHE_TTL = 15 * 60 * 1000;
-
-const imageCache = new Map<
-  string,
-  {
-    image: PixabayImage | null;
-    expiresAt: number;
-  }
->();
+function getStageSectionIds(stage: Stage): string[] {
+  if (stage === 'initial') return INITIAL_SECTION_IDS;
+  if (stage === 'nearYou') return NEAR_YOU_SECTION_IDS;
+  return ADDITIONAL_SECTION_IDS;
+}
 
 /* -------------------------------------------------------------------------- */
 /* DEV PICKS                                                                  */
@@ -228,27 +237,21 @@ const DEV_PICKS: Array<{
         detail: 'A destination full of culture, food, and unforgettable places.',
         category: 'Travel',
         location: 'Japan',
-        description:
-          'Explore Japan through its lively cities, historic neighbourhoods, temples, landscapes, and regional food.',
+        description: 'Explore Japan through its lively cities, historic neighbourhoods, temples, landscapes, and regional food.',
         why: 'A destination with an incredible range of experiences.',
         bestTime: 'Mar-May, Oct-Nov',
         flightTime: 'Varies by departure city',
         flightTimeLabel: 'Est. Flight time',
         stay: '1-2 weeks',
         stayLabel: 'Typical Stay',
-        highlights: [
-          'Tokyo city life',
-          'Traditional temples',
-          'Regional Japanese food',
-        ],
+        highlights: ['Tokyo city life', 'Traditional temples', 'Regional Japanese food'],
         imageQuery: 'Japan Tokyo traditional streets Mount Fuji',
         developer: 'Louis',
       },
       {
         id: 'dev-pick-travel-tofi',
         title: 'Cancún, Mexico',
-        detail:
-          'A coastal escape known for turquoise water and warm-weather adventures.',
+        detail: 'A coastal escape known for turquoise water and warm-weather adventures.',
         category: 'Travel',
         location: 'Cancún, Mexico',
         description: 'Discover Cancún beaches and the wider Riviera Maya.',
@@ -258,34 +261,24 @@ const DEV_PICKS: Array<{
         flightTimeLabel: 'Est. Flight time',
         stay: '4-7 days',
         stayLabel: 'Typical Stay',
-        highlights: [
-          'Caribbean beaches',
-          'Riviera Maya',
-          'Mexican food',
-        ],
+        highlights: ['Caribbean beaches', 'Riviera Maya', 'Mexican food'],
         imageQuery: 'Cancun Mexico turquoise Caribbean beach',
         developer: 'Tofi',
       },
       {
         id: 'dev-pick-travel-ren',
         title: 'Poznań, Poland',
-        detail:
-          'A colourful Polish city with historic streets and a lively centre.',
+        detail: 'A colourful Polish city with historic streets and a lively centre.',
         category: 'Travel',
         location: 'Poznań, Poland',
-        description:
-          'Explore Poznań’s Old Market Square, cafés, architecture, and relaxed city atmosphere.',
+        description: 'Explore Poznań’s Old Market Square, cafés, architecture, and relaxed city atmosphere.',
         why: 'A city break beyond the most familiar tourist stops.',
         bestTime: 'May-Sep',
         flightTime: 'Varies by departure city',
         flightTimeLabel: 'Est. Flight time',
         stay: '2-4 days',
         stayLabel: 'Typical Stay',
-        highlights: [
-          'Old Market Square',
-          'Historic architecture',
-          'Local cafés',
-        ],
+        highlights: ['Old Market Square', 'Historic architecture', 'Local cafés'],
         imageQuery: 'Poznan Poland colorful Old Market Square',
         developer: 'Ren',
       },
@@ -303,66 +296,48 @@ const DEV_PICKS: Array<{
         detail: 'Japanese curry served with crispy breaded pork cutlet.',
         category: 'Food',
         location: 'Japan',
-        description:
-          'Japanese curry sauce, rice, and a crisp panko-breaded pork cutlet.',
+        description: 'Japanese curry sauce, rice, and a crisp panko-breaded pork cutlet.',
         why: 'A satisfying Japanese comfort-food classic.',
         bestTime: 'Lunch or dinner',
         flightTime: 'Varies',
         flightTimeLabel: 'Wait time',
         stay: 'Varies',
         stayLabel: 'Average cost',
-        highlights: [
-          'Crispy tonkatsu',
-          'Japanese curry',
-          'Steamed rice',
-        ],
+        highlights: ['Crispy tonkatsu', 'Japanese curry', 'Steamed rice'],
         imageQuery: 'Japanese tonkatsu curry rice',
         developer: 'Louis',
       },
       {
         id: 'dev-pick-food-tofi',
         title: 'Dubai Time Out Market',
-        detail:
-          'A food hall bringing a range of dining experiences together.',
+        detail: 'A food hall bringing a range of dining experiences together.',
         category: 'Food',
         location: 'Dubai, United Arab Emirates',
-        description:
-          'A collection of food and drink concepts in one lively dining destination.',
-        why:
-          'Sample different dishes and discover several food options in one visit.',
+        description: 'A collection of food and drink concepts in one lively dining destination.',
+        why: 'Sample different dishes and discover several food options in one visit.',
         bestTime: 'Lunch or dinner',
         flightTime: 'Varies',
         flightTimeLabel: 'Wait time',
         stay: 'Varies',
         stayLabel: 'Average cost',
-        highlights: [
-          'Multiple food concepts',
-          'Shared dining',
-          'Varied menus',
-        ],
+        highlights: ['Multiple food concepts', 'Shared dining', 'Varied menus'],
         imageQuery: 'Time Out Market Dubai food hall',
         developer: 'Tofi',
       },
       {
         id: 'dev-pick-food-ren',
         title: 'Mang Inasal',
-        detail:
-          'A Filipino favourite known for grilled chicken and hearty meals.',
+        detail: 'A Filipino favourite known for grilled chicken and hearty meals.',
         category: 'Food',
         location: 'Philippines',
-        description:
-          'A Filipino restaurant chain known for grilled chicken inasal and rice meals.',
+        description: 'A Filipino restaurant chain known for grilled chicken inasal and rice meals.',
         why: 'A popular Filipino casual-dining experience.',
         bestTime: 'Lunch or dinner',
         flightTime: 'Varies',
         flightTimeLabel: 'Wait time',
         stay: 'Varies',
         stayLabel: 'Average cost',
-        highlights: [
-          'Chicken inasal',
-          'Garlic rice',
-          'Filipino comfort food',
-        ],
+        highlights: ['Chicken inasal', 'Garlic rice', 'Filipino comfort food'],
         imageQuery: 'Mang Inasal Philippines chicken inasal',
         developer: 'Ren',
       },
@@ -372,76 +347,56 @@ const DEV_PICKS: Array<{
     id: 'hangout-dev-picks',
     category: 'Hang Out',
     title: 'Dev Picks',
-    subtitle:
-      'Places to explore and hang out, picked by the ROMR developers.',
+    subtitle: 'Places to explore and hang out, picked by the ROMR developers.',
     places: [
       {
         id: 'dev-pick-hangout-louis',
         title: 'Hasumi Tokyo',
-        detail:
-          'A Tokyo pick for discovering a distinctive local spot.',
+        detail: 'A Tokyo pick for discovering a distinctive local spot.',
         category: 'Hang Out',
         location: 'Tokyo, Japan',
-        description:
-          'Discover Hasumi in Tokyo as a local stop while exploring the city. Check current venue details before visiting.',
+        description: 'Discover Hasumi in Tokyo as a local stop while exploring the city. Check current venue details before visiting.',
         why: 'A developer-selected Tokyo spot.',
         bestTime: 'Check venue hours before visiting',
         flightTime: 'Varies',
         flightTimeLabel: 'Recommended duration',
         stay: 'Varies',
         stayLabel: 'Average cost',
-        highlights: [
-          'Tokyo neighbourhood discovery',
-          'Local experience',
-        ],
+        highlights: ['Tokyo neighbourhood discovery', 'Local experience'],
         imageQuery: 'Hasumi Tokyo Japan restaurant',
         developer: 'Louis',
       },
       {
         id: 'dev-pick-hangout-tofi',
         title: 'Blue Lagoon',
-        detail:
-          'A geothermal spa surrounded by Iceland’s volcanic landscape.',
+        detail: 'A geothermal spa surrounded by Iceland’s volcanic landscape.',
         category: 'Hang Out',
         location: 'Grindavík, Iceland',
-        description:
-          'A geothermal bathing destination known for mineral-rich waters and lava-field surroundings.',
-        why:
-          'A memorable way to experience Iceland’s geothermal landscape.',
+        description: 'A geothermal bathing destination known for mineral-rich waters and lava-field surroundings.',
+        why: 'A memorable way to experience Iceland’s geothermal landscape.',
         bestTime: 'Year-round; book ahead',
         flightTime: '2-3 hrs',
         flightTimeLabel: 'Recommended duration',
         stay: 'Varies by experience',
         stayLabel: 'Average cost',
-        highlights: [
-          'Geothermal waters',
-          'Lava-field scenery',
-          'Relaxation',
-        ],
+        highlights: ['Geothermal waters', 'Lava-field scenery', 'Relaxation'],
         imageQuery: 'Blue Lagoon Iceland geothermal spa',
         developer: 'Tofi',
       },
       {
         id: 'dev-pick-hangout-ren',
         title: 'Praia do Flamengo',
-        detail:
-          'A waterfront stretch in Rio with views across Guanabara Bay.',
+        detail: 'A waterfront stretch in Rio with views across Guanabara Bay.',
         category: 'Hang Out',
         location: 'Rio de Janeiro, Brazil',
-        description:
-          'A scenic waterfront beside Flamengo Park with views toward Sugarloaf Mountain.',
-        why:
-          'A relaxed outdoor stop for enjoying Rio’s waterfront.',
+        description: 'A scenic waterfront beside Flamengo Park with views toward Sugarloaf Mountain.',
+        why: 'A relaxed outdoor stop for enjoying Rio’s waterfront.',
         bestTime: 'Morning or late afternoon',
         flightTime: '1-2 hrs',
         flightTimeLabel: 'Recommended duration',
         stay: 'Free',
         stayLabel: 'Average cost',
-        highlights: [
-          'Guanabara Bay views',
-          'Flamengo Park',
-          'Outdoor scenery',
-        ],
+        highlights: ['Guanabara Bay views', 'Flamengo Park', 'Outdoor scenery'],
         imageQuery: 'Praia do Flamengo Rio de Janeiro',
         developer: 'Ren',
       },
@@ -468,16 +423,12 @@ function createDevPickSections(): ExploreSection[] {
 /* -------------------------------------------------------------------------- */
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value)
-  );
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function normalizeList(value: unknown): string[] {
   if (typeof value === 'string') {
-    return [value.trim()].filter(Boolean);
+    return value.trim() ? [value.trim()] : [];
   }
 
   if (!Array.isArray(value)) return [];
@@ -506,30 +457,256 @@ function normalizeDestinations(value: unknown): string[] {
     .filter(Boolean);
 }
 
-function getStageSectionIds(stage: Stage): string[] {
-  if (stage === 'initial') return INITIAL_SECTION_IDS;
-  if (stage === 'nearYou') return NEAR_YOU_SECTION_IDS;
+function getHeaderValue(value: string | string[] | undefined): string {
+  const raw = Array.isArray(value) ? value[0] : value;
 
-  return ADDITIONAL_SECTION_IDS;
+  if (!raw) return '';
+
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
+  }
+}
+
+function getVercelIpLocation(req: VercelRequest): IpLocation {
+  const city = getHeaderValue(req.headers['x-vercel-ip-city']);
+  const country = getHeaderValue(req.headers['x-vercel-ip-country']);
+  const region = getHeaderValue(req.headers['x-vercel-ip-country-region']);
+
+  return {
+    homeCity: city || region || null,
+    homeCountry: country || null,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* PLACE NORMALIZATION                                                        */
+/* -------------------------------------------------------------------------- */
+
+function getCategoryLabels(category: Category) {
+  if (category === 'Food') {
+    return { second: 'Wait time', third: 'Average cost' };
+  }
+
+  if (category === 'Hang Out') {
+    return { second: 'Recommended duration', third: 'Average cost' };
+  }
+
+  return { second: 'Est. Flight time', third: 'Typical Stay' };
+}
+
+function getPlaceValidationError(value: unknown): string | null {
+  if (!isRecord(value)) {
+    return 'The recommendation was not a JSON object.';
+  }
+
+  for (const field of ['title', 'location', 'description', 'why', 'bestTime']) {
+    if (typeof value[field] !== 'string' || !value[field].trim()) {
+      return `Missing or empty required field "${field}".`;
+    }
+  }
+
+  if (!Array.isArray(value.highlights)) {
+    return 'The "highlights" field was not an array.';
+  }
+
+  const highlights = value.highlights.filter(
+    (item) => typeof item === 'string' && !!item.trim(),
+  );
+
+  if (highlights.length < 2) {
+    return 'The recommendation must contain at least two valid highlights.';
+  }
+
+  return null;
+}
+
+function normalizePlace(
+  value: unknown,
+  category: Category,
+  index: number,
+): ExplorePlace | null {
+  if (!isRecord(value) || getPlaceValidationError(value)) return null;
+
+  const title = (value.title as string).trim();
+  const location = (value.location as string).trim();
+  const description = (value.description as string).trim();
+  const why = (value.why as string).trim();
+  const bestTime = (value.bestTime as string).trim();
+
+  const detail =
+    typeof value.detail === 'string' && value.detail.trim()
+      ? value.detail.trim()
+      : description;
+
+  const suppliedImageQuery =
+    typeof value.imageQuery === 'string'
+      ? value.imageQuery.trim()
+      : typeof value.image_query === 'string'
+        ? value.image_query.trim()
+        : '';
+
+  const labels = getCategoryLabels(category);
+
+  const highlights = (value.highlights as unknown[])
+    .filter(
+      (item): item is string =>
+        typeof item === 'string' && !!item.trim(),
+    )
+    .map((item) => item.trim())
+    .slice(0, 5);
+
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+  return {
+    id:
+      typeof value.id === 'string' && value.id.trim()
+        ? value.id.trim()
+        : `${category.toLowerCase().replace(/\s+/g, '-')}-${index}-${slug}`,
+    title,
+    detail,
+    category,
+    location,
+    description,
+    why,
+    bestTime,
+    highlights,
+    imageQuery: suppliedImageQuery || `${title} ${location}`,
+    flightTime:
+      typeof value.flightTime === 'string' ? value.flightTime.trim() : '',
+    stay: typeof value.stay === 'string' ? value.stay.trim() : '',
+    flightTimeLabel:
+      typeof value.flightTimeLabel === 'string' && value.flightTimeLabel.trim()
+        ? value.flightTimeLabel.trim()
+        : labels.second,
+    stayLabel:
+      typeof value.stayLabel === 'string' && value.stayLabel.trim()
+        ? value.stayLabel.trim()
+        : labels.third,
+    action:
+      typeof value.action === 'string' ? value.action.trim() : undefined,
+    developer:
+      typeof value.developer === 'string'
+        ? value.developer.trim()
+        : undefined,
+    imageUrl: null,
+    photographer: null,
+    photographerUrl: null,
+    photoUrl: null,
+  };
+}
+
+/**
+ * Groq sometimes returns a real place but omits one of its descriptive
+ * fields or returns an incomplete highlights array.
+ *
+ * This helper is intentionally used ONLY for generated section places.
+ * It does not change Daily Recs or the existing Near You generation path.
+ *
+ * A real title and location are still mandatory. We never manufacture
+ * a replacement place when those identifying fields are missing.
+ */
+function normalizeSectionPlace(
+  value: unknown,
+  category: Category,
+  index: number,
+): ExplorePlace | null {
+  if (!isRecord(value)) return null;
+
+  const title =
+    typeof value.title === 'string' ? value.title.trim() : '';
+
+  const location =
+    typeof value.location === 'string' ? value.location.trim() : '';
+
+  if (!title || !location) {
+    console.warn('[Explore] Section place is missing its title or location:', {
+      index: index + 1,
+      hasTitle: !!title,
+      hasLocation: !!location,
+    });
+
+    return null;
+  }
+
+  const description =
+    typeof value.description === 'string' && value.description.trim()
+      ? value.description.trim()
+      : `${title} is a place to discover in ${location}.`;
+
+  const why =
+    typeof value.why === 'string' && value.why.trim()
+      ? value.why.trim()
+      : `A place worth considering when exploring ${location}.`;
+
+  const bestTime =
+    typeof value.bestTime === 'string' && value.bestTime.trim()
+      ? value.bestTime.trim()
+      : 'Check local conditions and availability before visiting.';
+
+  const rawHighlights = Array.isArray(value.highlights)
+    ? value.highlights
+        .filter(
+          (item): item is string =>
+            typeof item === 'string' && !!item.trim(),
+        )
+        .map((item) => item.trim())
+    : [];
+
+  const highlights = [...rawHighlights];
+
+  if (highlights.length === 0) {
+    highlights.push(
+      `Discover ${title}`,
+      `Explore the surrounding area of ${location}`,
+    );
+  } else if (highlights.length === 1) {
+    highlights.push(`Explore more of ${location}`);
+  }
+
+  const repairedValue: Record<string, unknown> = {
+    ...value,
+    title,
+    location,
+    description,
+    why,
+    bestTime,
+    detail:
+      typeof value.detail === 'string' && value.detail.trim()
+        ? value.detail.trim()
+        : description,
+    highlights,
+  };
+
+  const normalized = normalizePlace(repairedValue, category, index);
+
+  if (!normalized) {
+    console.warn('[Explore] Could not normalize section place:', {
+      title,
+      location,
+      validationError: getPlaceValidationError(repairedValue),
+    });
+  }
+
+  return normalized;
 }
 
 /* -------------------------------------------------------------------------- */
 /* REQUEST VALIDATION                                                         */
 /* -------------------------------------------------------------------------- */
 
-function validateRequest(value: unknown): ExploreRequest {
+function validateRequest(
+  value: unknown,
+  ipLocation: IpLocation,
+): ExploreRequest {
   if (!isRecord(value)) {
     throw new Error('Invalid onboarding preferences.');
   }
 
-  const onboarding = isRecord(value.onboarding)
-    ? value.onboarding
-    : value;
+  const onboarding = isRecord(value.onboarding) ? value.onboarding : value;
 
-  const destinations = normalizeDestinations(
-    onboarding.destinations,
-  );
-
+  const destinations = normalizeDestinations(onboarding.destinations);
   const travelScope = normalizeList(onboarding.travelScope);
   const travellerTypes = normalizeList(onboarding.travellerTypes);
 
@@ -541,33 +718,34 @@ function validateRequest(value: unknown): ExploreRequest {
   }
 
   if (
-    !travelScope.length ||
+    travelScope.length === 0 ||
     !travelScope.every((item) => ALLOWED_SCOPES.includes(item))
   ) {
     throw new Error('Invalid travel preferences.');
   }
 
   if (
-    !travellerTypes.every((item) =>
-      ALLOWED_TRAVELLER_TYPES.includes(item),
-    )
+    !travellerTypes.every((item) => ALLOWED_TRAVELLER_TYPES.includes(item))
   ) {
     throw new Error('Invalid traveller types.');
   }
 
-  const homeCity =
+  const suppliedHomeCity =
     typeof value.homeCity === 'string'
       ? value.homeCity.trim()
       : typeof onboarding.homeCity === 'string'
         ? onboarding.homeCity.trim()
         : '';
 
-  const homeCountry =
+  const suppliedHomeCountry =
     typeof value.homeCountry === 'string'
       ? value.homeCountry.trim()
       : typeof onboarding.homeCountry === 'string'
         ? onboarding.homeCountry.trim()
         : '';
+
+  const homeCity = suppliedHomeCity || ipLocation.homeCity || '';
+  const homeCountry = suppliedHomeCountry || ipLocation.homeCountry || '';
 
   if (homeCity.length > 120 || homeCountry.length > 120) {
     throw new Error('Invalid home location.');
@@ -575,17 +753,61 @@ function validateRequest(value: unknown): ExploreRequest {
 
   const stage = value.stage;
 
-  if (
-    stage !== 'initial' &&
-    stage !== 'nearYou' &&
-    stage !== 'additional'
-  ) {
+  if (stage !== 'initial' && stage !== 'nearYou' && stage !== 'additional') {
     throw new Error('Invalid generation stage.');
   }
 
+  const rawPendingPlaces = Array.isArray(value.pendingPlaces)
+    ? value.pendingPlaces
+    : [];
+
+  if (stage !== 'nearYou' && rawPendingPlaces.length > 0) {
+    throw new Error(
+      'Pending image places are only accepted during the Near You stage.',
+    );
+  }
+
+  if (rawPendingPlaces.length > 7) {
+    throw new Error('The Near You stage accepts a maximum of 7 pending image places.');
+  }
+
+  const pendingPlaces: ExplorePlace[] = rawPendingPlaces.map(
+    (rawPlace, index) => {
+      if (
+        !isRecord(rawPlace) ||
+        typeof rawPlace.category !== 'string' ||
+        !CATEGORIES.includes(rawPlace.category as Category)
+      ) {
+        throw new Error(`Pending image place ${index + 1} has an invalid category.`);
+      }
+
+      if (typeof rawPlace.id !== 'string' || !rawPlace.id.trim()) {
+        throw new Error(`Pending image place ${index + 1} is missing its ID.`);
+      }
+
+      const place = normalizePlace(
+        rawPlace,
+        rawPlace.category as Category,
+        index,
+      );
+
+      if (!place) {
+        throw new Error(`Pending image place ${index + 1} is invalid.`);
+      }
+
+      place.id = rawPlace.id.trim();
+      place.imageUrl = null;
+      place.photographer = null;
+      place.photographerUrl = null;
+      place.photoUrl = null;
+
+      return place;
+    },
+  );
+
   if (stage === 'nearYou' && !homeCity && !homeCountry) {
     throw new Error(
-      'A home location is required to generate Near You recommendations. Please enable location access or provide your home city.',
+      'We could not determine your approximate location. Please enable location access or try again from a network where location information is available.',
     );
   }
 
@@ -596,500 +818,80 @@ function validateRequest(value: unknown): ExploreRequest {
     homeCity: homeCity || null,
     homeCountry: homeCountry || null,
     stage,
+    pendingPlaces,
   };
 }
 
 /* -------------------------------------------------------------------------- */
-/* PLACE NORMALIZATION                                                        */
-/* -------------------------------------------------------------------------- */
-
-function getCategoryLabels(category: Category) {
-  if (category === 'Food') {
-    return {
-      second: 'Wait time',
-      third: 'Average cost',
-    };
-  }
-
-  if (category === 'Hang Out') {
-    return {
-      second: 'Recommended duration',
-      third: 'Average cost',
-    };
-  }
-
-  return {
-    second: 'Est. Flight time',
-    third: 'Typical Stay',
-  };
-}
-
-function getPlaceValidationError(value: unknown): string | null {
-  if (!isRecord(value)) {
-    return 'The recommendation was not a JSON object.';
-  }
-
-  const requiredFields = [
-    'title',
-    'location',
-    'description',
-    'why',
-    'bestTime',
-  ] as const;
-
-  for (const field of requiredFields) {
-    if (
-      typeof value[field] !== 'string' ||
-      !value[field].trim()
-    ) {
-      return `Missing or empty required field "${field}".`;
-    }
-  }
-
-  const highlights = value.highlights;
-
-  if (!Array.isArray(highlights)) {
-    return 'The "highlights" field was not an array.';
-  }
-
-  const validHighlights = highlights.filter(
-    (item) => typeof item === 'string' && !!item.trim(),
-  );
-
-  if (validHighlights.length === 0) {
-    return 'The recommendation did not contain any valid highlights.';
-  }
-
-  return null;
-}
-
-function normalizePlace(
-  value: unknown,
-  category: Category,
-  index: number,
-): ExplorePlace | null {
-  if (!isRecord(value)) return null;
-
-  const validationError = getPlaceValidationError(value);
-
-  if (validationError) {
-    return null;
-  }
-
-  const title = (value.title as string).trim();
-  const location = (value.location as string).trim();
-  const description = (value.description as string).trim();
-  const why = (value.why as string).trim();
-  const bestTime = (value.bestTime as string).trim();
-
-  const detail =
-    typeof value.detail === 'string'
-      ? value.detail.trim()
-      : '';
-
-  const suppliedImageQuery =
-    typeof value.imageQuery === 'string'
-      ? value.imageQuery.trim()
-      : typeof value.image_query === 'string'
-        ? value.image_query.trim()
-        : '';
-
-  const imageQuery =
-    suppliedImageQuery ||
-    `${title} ${location}`;
-
-  const labels = getCategoryLabels(category);
-
-  const highlights = (value.highlights as unknown[])
-    .filter(
-      (item): item is string =>
-        typeof item === 'string' && !!item.trim(),
-    )
-    .map((item) => item.trim());
-
-  const id =
-    typeof value.id === 'string' && value.id.trim()
-      ? value.id.trim()
-      : `${category
-          .toLowerCase()
-          .replace(/\s+/g, '-')}-${index}-${title
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')}`;
-
-  return {
-    id,
-    title,
-    detail: detail || description,
-    category,
-    location,
-    description,
-    why,
-    bestTime,
-    highlights,
-    imageQuery,
-    flightTime:
-      typeof value.flightTime === 'string'
-        ? value.flightTime.trim()
-        : '',
-    stay:
-      typeof value.stay === 'string'
-        ? value.stay.trim()
-        : '',
-    flightTimeLabel:
-      typeof value.flightTimeLabel === 'string' &&
-      value.flightTimeLabel.trim()
-        ? value.flightTimeLabel.trim()
-        : labels.second,
-    stayLabel:
-      typeof value.stayLabel === 'string' &&
-      value.stayLabel.trim()
-        ? value.stayLabel.trim()
-        : labels.third,
-    action:
-      typeof value.action === 'string'
-        ? value.action.trim()
-        : undefined,
-    developer:
-      typeof value.developer === 'string'
-        ? value.developer.trim()
-        : undefined,
-  };
-}
-
-/* -------------------------------------------------------------------------- */
-/* PROMPT                                                                     */
+/* COMPACT GROQ PROMPT                                                        */
 /* -------------------------------------------------------------------------- */
 
 function getSystemPrompt(stage: Stage): string {
-  const expectedIds = getStageSectionIds(stage);
+  const ids = getStageSectionIds(stage);
 
-  const definitions = SECTION_DEFINITIONS.filter((section) =>
-    expectedIds.includes(section.id),
-  );
-
-  const sectionsPrompt = definitions
+  const sections = SECTION_DEFINITIONS
+    .filter((section) => ids.includes(section.id))
     .map(
-      (section) => `
-- ID: "${section.id}"
-  Category: "${section.category}"
-  Title: "${section.title}"
-  Generate EXACTLY 3 different places.
-`,
+      (section) =>
+        `{"id":"${section.id}","title":"${section.title}","category":"${section.category}","places":[EXACTLY 3 places]}`,
     )
-    .join('');
+    .join('\n');
 
-  const dailyPrompt =
+  const dailyInstruction =
     stage === 'initial'
-      ? `
-DAILY RECS — MANDATORY:
+      ? `dailyRecs: EXACTLY 15 places, in this category order: 5 Travel, 5 Food, 5 Hang Out. Every one must have action "Start Planning".`
+      : `dailyRecs: an empty array.`;
 
-Generate EXACTLY 15 complete Daily Rec objects.
-
-The category order is STRICT:
-- Positions 1-5: Travel.
-- Positions 6-10: Food.
-- Positions 11-15: Hang Out.
-
-Every Daily Rec MUST contain all of these fields:
-- id
-- title
-- category
-- location
-- description
-- why
-- bestTime
-- highlights
-- imageQuery
-- detail
-- action
-
-Every Daily Rec MUST have action set to "Start Planning".
-
-Do not return abbreviated Daily Rec objects.
-Do not return objects containing only id, title, category, and action.
-Do not omit location, description, why, bestTime, highlights, or imageQuery.
-Do not use null or empty strings for required fields.
-
-IMPORTANT: The Daily Recs are full recommendation objects, not simple titles or references to places.
-`
-      : `
-DAILY RECS:
-
-Return "dailyRecs": [].
-Do not generate Daily Recs during this stage.
-`;
-
-  const nearYouPrompt =
+  const locationInstruction =
     stage === 'nearYou'
-      ? `
-NEAR YOU IS A STRICT LOCAL DISCOVERY REQUEST.
-
-The user's home city and country are provided in the user message.
-Every recommendation must be located in or genuinely close to that home location.
-
-Do not recommend places in another city or country.
-Do not treat an entire country as a nearby location.
-Do not invent distances or claim a place is nearby unless its location supports that.
-If the home location is insufficient to make a genuine local recommendation, do not invent one.
-`
-      : '';
-
-  const dailyExample =
-    stage === 'initial'
-      ? `
-DAILY REC EXAMPLE:
-
-Each of the 15 objects must follow this complete structure.
-This is an example of ONE Daily Rec object, not the complete array.
-
-{
-  "id": "daily-travel-1",
-  "title": "Example destination",
-  "category": "Travel",
-  "location": "Kyoto, Japan",
-  "description": "A historic Japanese city known for its temples, traditional streets, gardens, and cultural landmarks.",
-  "why": "It offers a distinctive mix of traditional architecture, cultural experiences, and memorable neighbourhoods.",
-  "bestTime": "March-May and October-November",
-  "highlights": [
-    "Historic temples and shrines",
-    "Traditional streets and gardens",
-    "Local Japanese food"
-  ],
-  "imageQuery": "Kyoto Japan traditional streets temples",
-  "detail": "Explore Kyoto's historic streets, temples, gardens, and local food.",
-  "flightTime": "Varies by departure city",
-  "flightTimeLabel": "Est. Flight time",
-  "stay": "2-4 days",
-  "stayLabel": "Typical Stay",
-  "action": "Start Planning"
-}
-
-The actual response MUST contain 15 complete objects, not just this example.
-`
+      ? `LOCAL REQUIREMENT: Recommend places genuinely near the supplied home city/region/country. Prioritize the supplied city. Do not recommend another country or pretend distant places are nearby.`
       : '';
 
   return `
-You are ROMR, a high-quality worldwide travel and local-discovery recommendation engine.
+You are ROMR, a travel, food and local discovery recommendation engine.
 
-You are handling the "${stage}" generation request.
+Return ONE valid JSON object. No Markdown, no commentary.
 
-IMPORTANT:
-ROMR uses exactly three separate generation requests:
-1. Initial.
-2. Near You.
-3. Additional.
+The object must contain exactly:
+{"dailyRecs":[],"sections":[]}
 
-Generate ONLY the content belonging to the current request.
-Do not combine stages.
-Do not generate content for another stage.
+${dailyInstruction}
 
-Use the supplied onboarding preferences.
-Support destinations worldwide.
-Do not assume default destinations.
-Do not invent recommendations just to fill space.
+Generate exactly these sections, each with EXACTLY 3 complete and different places:
+${sections}
 
-TRAVEL SCOPE:
-- Local prioritizes the supplied home city and nearby area.
-- Domestic prioritizes places within the supplied home country.
-- International prioritizes places outside the supplied home country.
+${locationInstruction}
 
-Use real, recognizable destinations, venues, food experiences, and activities.
-Do not invent businesses, attractions, or venues.
-Do not invent precise addresses, opening hours, live availability, ratings, or current schedules.
+Use the supplied preferences and real, recognizable places, attractions, dishes, venues and activities. Do not invent businesses or attractions. Do not invent addresses, opening hours, ratings, live availability or current schedules.
 
-Keep descriptions concise and useful.
-Every place must match its category.
-Every place must have a specific imageQuery that describes the actual subject to photograph.
+Every place must be a JSON object with:
+- id: short unique string
+- title: real name
+- location: city and country, or most specific known location
+- description: concise factual description
+- why: concise reason to visit
+- bestTime: useful season, time or visiting period
+- highlights: array of at least 2 short factual highlights
+- imageQuery: specific image search phrase naming the actual subject and location
+- detail: one concise sentence
+- flightTime: short estimate or "Varies"
+- stay: short estimate or "Varies"
 
-REQUIRED FIELDS FOR EVERY PLACE:
+For Travel, flightTime is an estimated flight time and stay is a typical stay.
+For Food, flightTime is wait time and stay is average cost.
+For Hang Out, flightTime is recommended duration and stay is average cost.
 
-- id: a unique identifier.
-- title: the actual name of the place, destination, dish, or activity.
-- category: the correct category.
-- location: the city and country, or the most specific known location.
-- description: a useful factual description.
-- why: why this recommendation is worth considering.
-- bestTime: a useful season, time of day, or visiting period.
-- highlights: an array containing at least two concise factual highlights.
-- imageQuery: a specific image search phrase describing the actual place or subject.
-- detail: one concise sentence.
+Keep every value concise. Do not omit fields. Do not use empty strings or null for required fields. Do not return empty array entries. Do not duplicate places.
 
-NEVER OMIT THESE REQUIRED FIELDS.
-NEVER RETURN NULL OR EMPTY STRINGS FOR REQUIRED FIELDS.
-NEVER RETURN PARTIAL OR ABBREVIATED PLACE OBJECTS.
-NEVER RETURN A PLACE OBJECT WITH ONLY A TITLE AND CATEGORY.
-NEVER USE A PLACE TITLE AS A SUBSTITUTE FOR ITS LOCATION OR DESCRIPTION.
-
-IMAGE QUERY REQUIREMENTS:
-- Use a specific search phrase.
-- Include the actual place, dish, attraction, or activity.
-- Include the city or country when it helps identify the correct subject.
-- Avoid generic phrases such as "beautiful travel destination" or "best restaurant".
-- Do not put image URLs in imageQuery.
-
-CATEGORY-SPECIFIC FIELDS:
-
-TRAVEL:
-- bestTime: a season or abbreviated months.
-- flightTime: an estimate from the supplied home city when possible.
-- flightTimeLabel: "Est. Flight time".
-- stay: a typical stay.
-- stayLabel: "Typical Stay".
-
-FOOD:
-- bestTime: a useful dining time.
-- flightTime: a general wait estimate or "Varies".
-- flightTimeLabel: "Wait time".
-- stay: approximate cost per person or "Varies".
-- stayLabel: "Average cost".
-
-HANG OUT:
-- bestTime: the best time to enjoy the activity.
-- flightTime: recommended duration.
-- flightTimeLabel: "Recommended duration".
-- stay: approximate cost or "Varies".
-- stayLabel: "Average cost".
-
-REQUESTED SECTIONS:
-${sectionsPrompt}
-
-${dailyPrompt}
-
-${dailyExample}
-
-${nearYouPrompt}
-
-SECTION OBJECT REQUIREMENTS:
-
-Every section must contain:
-- id
-- title
-- category
-- places
-
-Every section must contain EXACTLY 3 complete place objects.
-
-Every place inside a section must contain all the required place fields listed above.
-Do not return a section with abbreviated places.
-Do not return an empty places array.
-Do not return fewer than 3 places.
-
-JSON OUTPUT FORMAT:
-
-Return one root JSON object with exactly these two properties:
-- dailyRecs
-- sections
-
-The following is the required structure for the initial request:
-
-{
-  "dailyRecs": [
-    {
-      "id": "daily-travel-1",
-      "title": "Example destination",
-      "category": "Travel",
-      "location": "Kyoto, Japan",
-      "description": "A historic Japanese city known for its temples, traditional streets, gardens, and cultural landmarks.",
-      "why": "It offers a distinctive mix of traditional architecture, cultural experiences, and memorable neighbourhoods.",
-      "bestTime": "March-May and October-November",
-      "highlights": [
-        "Historic temples and shrines",
-        "Traditional streets and gardens"
-      ],
-      "imageQuery": "Kyoto Japan traditional streets temples",
-      "detail": "Explore Kyoto's historic streets, temples, gardens, and local food.",
-      "flightTime": "Varies by departure city",
-      "flightTimeLabel": "Est. Flight time",
-      "stay": "2-4 days",
-      "stayLabel": "Typical Stay",
-      "action": "Start Planning"
-    }
-  ],
-  "sections": [
-    {
-      "id": "travel-newly-discovered",
-      "title": "Newly Discovered",
-      "category": "Travel",
-      "places": [
-        {
-          "id": "section-travel-1",
-          "title": "Example place",
-          "detail": "A concise description of the place.",
-          "category": "Travel",
-          "location": "City, Country",
-          "description": "A useful factual description.",
-          "why": "Why this place is worth visiting.",
-          "bestTime": "May-October",
-          "flightTime": "2-3 hours",
-          "flightTimeLabel": "Est. Flight time",
-          "stay": "2-3 days",
-          "stayLabel": "Typical Stay",
-          "highlights": [
-            "First factual highlight",
-            "Second factual highlight"
-          ],
-          "imageQuery": "Specific place and location image search phrase"
-        }
-      ]
-    }
-  ]
-}
-
-The example above illustrates the object structure only.
-Do not return just one Daily Rec or one section place.
-Follow the exact counts specified below.
-
-STRICT OUTPUT REQUIREMENTS:
-
-ROOT:
-- The root JSON object MUST contain "dailyRecs".
-- The root JSON object MUST contain "sections".
-- Never wrap the response inside "data", "feed", or another object.
-- Never rename "dailyRecs" or "sections".
-
-INITIAL:
-- dailyRecs MUST contain EXACTLY 15 complete recommendation objects.
-- The first 5 must be Travel.
-- The next 5 must be Food.
-- The final 5 must be Hang Out.
-- Every Daily Rec must have action "Start Planning".
-- sections MUST contain EXACTLY the 3 requested initial sections.
-- Each section MUST contain EXACTLY 3 complete places.
-
-NEAR YOU:
-- dailyRecs MUST be an empty array.
-- sections MUST contain EXACTLY the 3 requested Near You sections.
-- Each section MUST contain EXACTLY 3 complete places.
-- Every recommendation must genuinely match the supplied home location.
-
-ADDITIONAL:
-- dailyRecs MUST be an empty array.
-- sections MUST contain EXACTLY the 3 requested additional sections.
-- Each section MUST contain EXACTLY 3 complete places.
-- Do not generate Dev Picks. The backend appends those separately.
-
-ALL STAGES:
-- Return every requested section ID exactly once.
-- Do not return unrelated sections.
-- Do not duplicate places within a section.
-- Do not rename section IDs.
-- Do not omit required fields.
-- Every place must have at least two highlights.
-- Do not return incomplete objects to save output tokens.
-- Return valid JSON only.
-- No Markdown fences.
-- No explanations outside the JSON.
+Return exactly the requested section IDs. Do not add other sections.
 `;
 }
 
 /* -------------------------------------------------------------------------- */
-/* GROQ RESPONSE PARSING                                                       */
+/* FEED PARSING                                                               */
 /* -------------------------------------------------------------------------- */
 
-function parseFeed(
-  content: string,
-  stage: Stage,
-): ExploreFeed {
+function parseFeed(content: string, stage: Stage): ExploreFeed {
   const cleaned = content
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/, '')
@@ -1100,236 +902,98 @@ function parseFeed(
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    console.error(
-      '[Explore] Groq returned invalid JSON:',
-      cleaned.slice(0, 12000),
-    );
-
-    throw new Error('The AI returned invalid JSON.');
+    console.error('[Explore] Invalid Groq JSON:', cleaned.slice(0, 5000));
+    throw new Error('The AI returned invalid or incomplete JSON.');
   }
 
   if (!isRecord(parsed)) {
-    console.error(
-      '[Explore] Parsed Groq response is not an object:',
-      parsed,
-    );
-
-    throw new Error(
-      'Groq returned an unexpected Explore response.',
-    );
+    throw new Error('Groq returned an unexpected Explore response.');
   }
 
-  console.log('[Explore] Parsed Groq response structure:', {
-    stage,
-    rootKeys: Object.keys(parsed),
-    dailyRecsType: Array.isArray(parsed.dailyRecs)
-      ? 'array'
-      : typeof parsed.dailyRecs,
-    dailyRecsCount: Array.isArray(parsed.dailyRecs)
-      ? parsed.dailyRecs.length
-      : 0,
-    sectionsType: Array.isArray(parsed.sections)
-      ? 'array'
-      : typeof parsed.sections,
-    sectionsCount: Array.isArray(parsed.sections)
-      ? parsed.sections.length
-      : 0,
-  });
-
-  const rawDaily = Array.isArray(parsed.dailyRecs)
-    ? parsed.dailyRecs
-    : [];
-
-  const rawSections = Array.isArray(parsed.sections)
-    ? parsed.sections
-    : [];
-
-  if (!Object.prototype.hasOwnProperty.call(parsed, 'dailyRecs')) {
-    throw new Error(
-      'The AI response is missing the required "dailyRecs" property.',
-    );
+  if (!Array.isArray(parsed.sections)) {
+    throw new Error('The AI response is missing its sections array.');
   }
 
-  if (!Object.prototype.hasOwnProperty.call(parsed, 'sections')) {
-    throw new Error(
-      'The AI response is missing the required "sections" property.',
-    );
-  }
+  const rawDaily = Array.isArray(parsed.dailyRecs) ? parsed.dailyRecs : [];
+  const rawSections = parsed.sections;
 
   const dailyRecs: ExplorePlace[] = [];
 
+  // Daily Recs parsing is intentionally unchanged.
   if (stage === 'initial') {
-    /*
-     * Groq sometimes returns fewer than 15. Keep whatever complete Daily Recs
-     * it gave rather than failing: each one is filed under the category it
-     * declares (falling back to its position in the requested order), and
-     * each category is capped at 5. The app shows fewer cards for a short
-     * category. Only an empty batch is an error, so the request is retried.
-     */
-    if (rawDaily.length === 0) {
-      console.error('[Explore] Daily Recs came back empty:', {
-        rootKeys: Object.keys(parsed),
-        responsePreview: cleaned.slice(0, 20000),
-      });
-
+    if (rawDaily.length < 15) {
       throw new Error(
-        'Daily Recs generation returned no recommendations. Check the Vercel logs for the raw Groq response.',
+        `Daily Recs incomplete: expected 15 but received ${rawDaily.length}.`,
       );
     }
 
-    if (rawDaily.length !== 15) {
-      console.warn('[Explore] Daily Recs count mismatch, using what was returned:', {
-        expected: 15,
-        received: rawDaily.length,
-      });
-    }
-
-    const positionalCategories: Category[] = [
+    const categories: Category[] = [
       ...Array<Category>(5).fill('Travel'),
       ...Array<Category>(5).fill('Food'),
       ...Array<Category>(5).fill('Hang Out'),
     ];
 
-    const perCategory: Record<Category, number> = {
-      Travel: 0,
-      Food: 0,
-      'Hang Out': 0,
-    };
-
-    for (let index = 0; index < rawDaily.length; index += 1) {
-      const rawPlace = rawDaily[index];
-
-      const declared =
-        isRecord(rawPlace) &&
-        (rawPlace.category === 'Travel' ||
-          rawPlace.category === 'Food' ||
-          rawPlace.category === 'Hang Out')
-          ? rawPlace.category
-          : null;
-
-      const category = declared ?? positionalCategories[index];
-
-      // Past 15, or past 5 in one category: drop the extras.
-      if (!category || perCategory[category] >= 5) continue;
-
-      const validationError =
-        getPlaceValidationError(rawPlace);
-
-      const place = normalizePlace(
-        rawPlace,
-        category,
-        index,
-      );
+    for (let i = 0; i < 15; i += 1) {
+      const place = normalizePlace(rawDaily[i], categories[i], i);
 
       if (!place) {
-        console.error('[Explore] Invalid Daily Rec:', {
-          category,
-          position: index + 1,
-          validationError:
-            validationError ?? 'Unknown normalization error.',
-          rawRecommendation: rawPlace,
-        });
-
         throw new Error(
-          `Daily Recs generation returned an invalid ${category} recommendation at position ${index + 1}. ${validationError ?? 'Check the Vercel logs for the rejected recommendation.'}`,
+          `Daily Rec ${i + 1} is incomplete or invalid. Please try again.`,
         );
       }
 
       place.action = 'Start Planning';
-
-      perCategory[category] += 1;
       dailyRecs.push(place);
     }
-  } else if (rawDaily.length > 0) {
-    throw new Error(
-      `The ${stage} stage unexpectedly returned Daily Recs.`,
-    );
   }
 
   const expectedIds = getStageSectionIds(stage);
   const sections: ExploreSection[] = [];
 
   for (const id of expectedIds) {
-    const definition = SECTION_DEFINITIONS.find(
-      (section) => section.id === id,
-    );
+    const definition = SECTION_DEFINITIONS.find((item) => item.id === id);
 
     if (!definition) {
-      throw new Error(
-        `Missing section definition: ${id}`,
-      );
+      throw new Error(`Missing section definition: ${id}`);
     }
 
-    const matchingSections = rawSections.filter(
-      (section) =>
-        isRecord(section) && section.id === id,
+    const matches = rawSections.filter(
+      (section) => isRecord(section) && section.id === id,
     );
 
-    if (matchingSections.length !== 1) {
-      console.error('[Explore] Section count mismatch:', {
-        stage,
-        sectionId: id,
-        sectionTitle: definition.title,
-        matches: matchingSections.length,
-        receivedSectionIds: rawSections
-          .filter(isRecord)
-          .map((section) => section.id),
-      });
-
+    if (matches.length !== 1) {
       throw new Error(
-        `The AI did not return exactly one "${definition.title}" section (${id}).`,
+        `The AI returned ${matches.length} copies of section "${definition.title}". Expected exactly one.`,
       );
     }
 
-    const rawSection = matchingSections[0];
+    const rawSection = matches[0];
 
-    if (
-      !isRecord(rawSection) ||
-      !Array.isArray(rawSection.places) ||
-      rawSection.places.length !== 3
-    ) {
-      console.error('[Explore] Invalid section structure:', {
-        sectionId: id,
-        sectionTitle: definition.title,
-        rawSection,
-      });
+    if (!isRecord(rawSection) || !Array.isArray(rawSection.places)) {
+      throw new Error(`Section "${definition.title}" has no valid places array.`);
+    }
 
+    if (rawSection.places.length < 3) {
       throw new Error(
-        `The "${definition.title}" section must contain exactly 3 places.`,
+        `Section "${definition.title}" is incomplete: expected 3 places but received ${rawSection.places.length}.`,
       );
     }
 
     const places: ExplorePlace[] = [];
 
-    for (
-      let index = 0;
-      index < rawSection.places.length;
-      index += 1
-    ) {
-      const rawPlace = rawSection.places[index];
-
-      const validationError =
-        getPlaceValidationError(rawPlace);
-
-      const place = normalizePlace(
-        rawPlace,
+    // Keep exactly three places. Extra model output is ignored.
+    for (let i = 0; i < 3; i += 1) {
+      // Section-specific normalization repairs missing descriptive fields
+      // without changing the Daily Recs or pending Near You validation.
+      const place = normalizeSectionPlace(
+        rawSection.places[i],
         definition.category,
-        index,
+        i,
       );
 
       if (!place) {
-        console.error('[Explore] Invalid section place:', {
-          sectionId: id,
-          sectionTitle: definition.title,
-          category: definition.category,
-          position: index + 1,
-          validationError:
-            validationError ?? 'Unknown normalization error.',
-          rawRecommendation: rawPlace,
-        });
-
         throw new Error(
-          `The "${definition.title}" section contains an invalid place at position ${index + 1}. ${validationError ?? 'Check the Vercel logs for the rejected recommendation.'}`,
+          `Section "${definition.title}" contains a place without a valid title or location at position ${i + 1}.`,
         );
       }
 
@@ -1346,45 +1010,282 @@ function parseFeed(
     });
   }
 
-  if (rawSections.length !== expectedIds.length) {
-    console.error('[Explore] Unexpected section count:', {
-      stage,
-      expected: expectedIds.length,
-      received: rawSections.length,
-      receivedIds: rawSections
-        .filter(isRecord)
-        .map((section) => section.id),
-    });
-
-    throw new Error(
-      `The ${stage} stage returned unexpected or missing sections. Expected ${expectedIds.length}, received ${rawSections.length}.`,
-    );
-  }
-
+  // Dev Picks are never generated by Groq. The backend always adds them.
   if (stage === 'additional') {
     sections.push(...createDevPickSections());
   }
 
-  return {
-    dailyRecs,
-    sections,
+  return { dailyRecs, sections };
+}
+
+/* -------------------------------------------------------------------------- */
+/* FINAL VALIDATION                                                           */
+/* -------------------------------------------------------------------------- */
+
+function validateGeneratedFeed(feed: ExploreFeed, stage: Stage): void {
+  const expectedIds = getStageSectionIds(stage);
+  const expectedDailyCount = stage === 'initial' ? 15 : 0;
+  const expectedSectionCount =
+    expectedIds.length + (stage === 'additional' ? 3 : 0);
+
+  if (feed.dailyRecs.length !== expectedDailyCount) {
+    throw new Error(
+      `${stage} must contain ${expectedDailyCount} Daily Recs; received ${feed.dailyRecs.length}.`,
+    );
+  }
+
+  if (stage === 'initial') {
+    const categories: Category[] = [
+      ...Array<Category>(5).fill('Travel'),
+      ...Array<Category>(5).fill('Food'),
+      ...Array<Category>(5).fill('Hang Out'),
+    ];
+
+    feed.dailyRecs.forEach((place, index) => {
+      if (place.category !== categories[index]) {
+        throw new Error(`Daily Rec ${index + 1} has an incorrect category.`);
+      }
+
+      if (place.action !== 'Start Planning') {
+        throw new Error(`Daily Rec ${index + 1} is missing its action.`);
+      }
+    });
+  }
+
+  if (feed.sections.length !== expectedSectionCount) {
+    throw new Error(
+      `${stage} must contain ${expectedSectionCount} sections; received ${feed.sections.length}.`,
+    );
+  }
+
+  for (const id of expectedIds) {
+    const section = feed.sections.find((item) => item.id === id);
+
+    if (!section || section.places.length !== 3) {
+      throw new Error(`Section "${id}" must contain exactly 3 places.`);
+    }
+  }
+
+  if (stage === 'additional') {
+    for (const pick of DEV_PICKS) {
+      const section = feed.sections.find((item) => item.id === pick.id);
+
+      if (!section || section.places.length !== 3) {
+        throw new Error(`Dev Picks section "${pick.id}" is missing or incomplete.`);
+      }
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* GROQ RATE LIMIT HANDLING                                                   */
+/* -------------------------------------------------------------------------- */
+
+function getRetryDelayMs(message: string): number | null {
+  const match = message.match(/try again in\s+([\d.]+)\s*s/i);
+
+  if (!match) return null;
+
+  const seconds = Number(match[1]);
+
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+
+  return Math.ceil(seconds * 1000) + 500;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/*
+ * The model occasionally answers with a short or malformed batch (e.g. 13
+ * Daily Recs instead of 15). That's random, so a fresh attempt usually fixes
+ * it: try up to 3 times before giving up. Only that case is retried; API
+ * errors and rate limits still stop straight away, so tokens aren't burned.
+ * Still ONE Groq request per attempt, never split.
+ */
+const MAX_GROQ_ATTEMPTS = 3;
+const INCOMPLETE_FEED = 'IncompleteFeedError';
+
+async function requestGroqFeed(
+  apiKey: string,
+  preferences: ExploreRequest,
+): Promise<ExploreFeed> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await requestGroqFeedOnce(apiKey, preferences);
+    } catch (error) {
+      const incomplete = error instanceof Error && error.name === INCOMPLETE_FEED;
+
+      if (!incomplete || attempt >= MAX_GROQ_ATTEMPTS) throw error;
+
+      console.warn(`[Explore] Incomplete feed on attempt ${attempt}/${MAX_GROQ_ATTEMPTS}, retrying:`, {
+        stage: preferences.stage,
+        reason: error.message,
+      });
+    }
+  }
+}
+
+async function requestGroqFeedOnce(
+  apiKey: string,
+  preferences: ExploreRequest,
+): Promise<ExploreFeed> {
+  const stage = preferences.stage;
+
+  const userMessage = {
+    onboardingPreferences: {
+      destinations: preferences.destinations,
+      travelScope: preferences.travelScope,
+      travellerTypes: preferences.travellerTypes,
+      homeCity: preferences.homeCity,
+      homeCountry: preferences.homeCountry,
+    },
+    instruction:
+      stage === 'initial'
+        ? 'Generate the complete initial feed: exactly 15 Daily Recs in the required category order and exactly three initial sections with three places each.'
+        : stage === 'nearYou'
+          ? 'Generate the three Near You sections with exactly three genuinely local places each. Return an empty dailyRecs array.'
+          : 'Generate the three additional sections with exactly three places each. Return an empty dailyRecs array. The backend will append the three Dev Picks sections.',
   };
+
+  for (let attempt = 0; attempt <= MAX_RATE_LIMIT_RETRIES; attempt += 1) {
+    console.log('[Explore] Sending Groq request:', {
+      stage,
+      attempt: attempt + 1,
+      maxAttempts: MAX_RATE_LIMIT_RETRIES + 1,
+    });
+
+    const response = await fetch(GROQ_API_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: [
+          {
+            role: 'system',
+            content: getSystemPrompt(stage),
+          },
+          {
+            role: 'user',
+            content: JSON.stringify(userMessage),
+          },
+        ],
+        response_format: { type: 'json_object' },
+        include_reasoning: false,
+        reasoning_effort: 'low',
+        max_completion_tokens: stage === 'initial' ? 9000 : 4500,
+        temperature: 0.2,
+      }),
+    });
+
+    const responseText = await response.text();
+
+    let result: GroqResponse;
+
+    try {
+      result = JSON.parse(responseText) as GroqResponse;
+    } catch {
+      console.error('[Explore] Groq returned a non-JSON API response:', responseText);
+      throw new Error('Groq returned an invalid API response.');
+    }
+
+    if (!response.ok) {
+      const message =
+        result.error?.message ?? `Groq request failed (${response.status}).`;
+
+      console.error('[Explore] Groq API error:', {
+        stage,
+        status: response.status,
+        message,
+      });
+
+      if (response.status === 429 && attempt < MAX_RATE_LIMIT_RETRIES) {
+        const retryDelay = getRetryDelayMs(message);
+
+        if (retryDelay !== null && retryDelay <= MAX_RATE_LIMIT_WAIT_MS) {
+          console.warn('[Explore] Rate limited. Waiting before one retry:', {
+            stage,
+            waitMs: retryDelay,
+          });
+
+          await sleep(retryDelay);
+          continue;
+        }
+      }
+
+      if (response.status === 429) {
+        throw new Error(
+          'Groq rate limit reached. ROMR stopped instead of repeatedly retrying and consuming more tokens. Please wait before generating this section again.',
+        );
+      }
+
+      throw new Error(message);
+    }
+
+    const choice = result.choices?.[0];
+    const content = choice?.message?.content;
+
+    console.log('[Explore] Groq response:', {
+      stage,
+      finishReason: choice?.finish_reason,
+      contentLength: content?.length ?? 0,
+    });
+
+    if (!content?.trim()) {
+      throw new Error('Groq returned an empty Explore feed.');
+    }
+
+    if (choice?.finish_reason === 'length') {
+      throw new Error(
+        'Groq reached its output limit. The response was incomplete; no partial feed was returned.',
+      );
+    }
+
+    let feed: ExploreFeed;
+
+    try {
+      feed = parseFeed(content, stage);
+      validateGeneratedFeed(feed, stage);
+    } catch (error) {
+      // Groq answered, but not with a complete feed: worth another attempt.
+      const incomplete = new Error(error instanceof Error ? error.message : String(error));
+      incomplete.name = INCOMPLETE_FEED;
+      throw incomplete;
+    }
+
+    console.log('[Explore] Exact-count validation passed:', {
+      stage,
+      dailyRecs: feed.dailyRecs.length,
+      sections: feed.sections.map((section) => ({
+        id: section.id,
+        count: section.places.length,
+      })),
+    });
+
+    return feed;
+  }
+
+  throw new Error('Groq could not generate the Explore feed.');
 }
 
 /* -------------------------------------------------------------------------- */
 /* PIXABAY                                                                    */
 /* -------------------------------------------------------------------------- */
 
+const imageCache = new Map<
+  string,
+  { image: PixabayImage | null; expiresAt: number }
+>();
+
 function normalizeImageQuery(value: string): string {
-  return value
-    .trim()
-    .replace(/\s+/g, ' ')
-    .slice(0, 100);
+  return value.trim().replace(/\s+/g, ' ').slice(0, 100);
 }
 
-function getCachedImage(
-  query: string,
-): PixabayImage | null | undefined {
+function getCachedImage(query: string): PixabayImage | null | undefined {
   const cached = imageCache.get(query);
 
   if (!cached) return undefined;
@@ -1397,39 +1298,28 @@ function getCachedImage(
   return cached.image;
 }
 
-function cacheImage(
-  query: string,
-  image: PixabayImage | null,
-): void {
+function cacheImage(query: string, image: PixabayImage | null): void {
   imageCache.set(query, {
     image,
-    expiresAt:
-      Date.now() +
-      (image ? IMAGE_CACHE_TTL : EMPTY_CACHE_TTL),
+    expiresAt: Date.now() + (image ? IMAGE_CACHE_TTL : EMPTY_CACHE_TTL),
   });
 }
 
-async function searchPixabay(
-  query: string,
-): Promise<PixabayImage | null> {
+async function searchPixabay(query: string): Promise<PixabayImage | null> {
   const normalized = normalizeImageQuery(query);
 
   if (!normalized) return null;
 
   const cached = getCachedImage(normalized);
-
   if (cached !== undefined) return cached;
 
   const apiKey = process.env.PIXABAY_API_KEY;
 
   if (!apiKey) {
-    throw new Error(
-      'PIXABAY_API_KEY is not configured in the Vercel environment variables.',
-    );
+    throw new Error('PIXABAY_API_KEY is not configured.');
   }
 
   const url = new URL(PIXABAY_API_URL);
-
   url.searchParams.set('key', apiKey);
   url.searchParams.set('q', normalized);
   url.searchParams.set('image_type', 'photo');
@@ -1443,27 +1333,22 @@ async function searchPixabay(
   if (!response.ok) {
     const errorText = await response.text();
 
-    console.error(
-      'Pixabay search failed:',
-      response.status,
-      errorText,
-    );
+    console.error('[Explore] Pixabay error:', response.status, errorText);
 
-    throw new Error(
-      `Pixabay image search failed (${response.status}).`,
-    );
+    if (response.status === 429) {
+      throw new Error('PIXABAY_RATE_LIMITED');
+    }
+
+    throw new Error(`Pixabay image search failed (${response.status}).`);
   }
 
-  const data = (await response.json()) as {
-    hits?: PixabayPhoto[];
-  };
+  const data = (await response.json()) as { hits?: PixabayPhoto[] };
 
   const photo = data.hits?.find(
     (hit) => !!(hit.largeImageURL ?? hit.webformatURL),
   );
 
-  const imageUrl =
-    photo?.largeImageURL ?? photo?.webformatURL;
+  const imageUrl = photo?.largeImageURL ?? photo?.webformatURL;
 
   if (!photo || !imageUrl) {
     cacheImage(normalized, null);
@@ -1475,9 +1360,7 @@ async function searchPixabay(
 
   const photographerUrl =
     username && typeof userId === 'number'
-      ? `https://pixabay.com/users/${encodeURIComponent(
-          username,
-        )}-${userId}/`
+      ? `https://pixabay.com/users/${encodeURIComponent(username)}-${userId}/`
       : 'https://pixabay.com/';
 
   const image: PixabayImage = {
@@ -1488,575 +1371,129 @@ async function searchPixabay(
   };
 
   cacheImage(normalized, image);
-
   return image;
 }
 
-
-function getImageFallbackQueries(place: ExplorePlace): string[] {
-  const title = place.title.trim();
-  const location = place.location.trim();
-  const normalizedTitle = title.toLowerCase();
-
-  const queries = [
-    place.imageQuery ?? '',
-    `${title} ${location}`,
-  ];
-
-  // Music-related experiences.
-  if (
-    normalizedTitle.includes('jazz') ||
-    normalizedTitle.includes('music') ||
-    normalizedTitle.includes('concert')
-  ) {
-    queries.push(
-      `${location} jazz music`,
-      `${location} live music musicians`,
-      `${location} music performance`,
-    );
-  }
-
-  // Art-related experiences.
-  if (
-    normalizedTitle.includes('canvas') ||
-    normalizedTitle.includes('art') ||
-    normalizedTitle.includes('painting') ||
-    normalizedTitle.includes('workshop')
-  ) {
-    queries.push(
-      `${location} art painting`,
-      `${location} art gallery`,
-      `${location} creative art workshop`,
-    );
-  }
-
-  // Food-related recommendations.
-  if (place.category === 'Food') {
-    queries.push(
-      `${title} food`,
-      `${location} local food`,
-      `${location} restaurant food`,
-    );
-  }
-
-  // Travel-related recommendations.
-  if (place.category === 'Travel') {
-    queries.push(
-      `${title} ${location} landmark`,
-      `${location} scenic landscape`,
-      `${location} travel destination`,
-    );
-  }
-
-  // General Hang Out recommendations.
-  if (place.category === 'Hang Out') {
-    queries.push(
-      `${title} ${location} experience`,
-      `${location} attractions`,
-      `${location} things to do`,
-    );
-  }
-
-  // Remove empty and duplicate queries.
-  return [
-    ...new Set(
-      queries
-        .map(normalizeImageQuery)
-        .filter(Boolean)
-        .map((query) => query.trim()),
-    ),
-  ];
+function getPlaceImageQuery(place: ExplorePlace): string {
+  return normalizeImageQuery(place.imageQuery || `${place.title} ${place.location}`);
 }
 
-async function getPixabayImage(
-  place: ExplorePlace,
-): Promise<PixabayImage> {
-  const queries = getImageFallbackQueries(place);
-
-  for (const query of queries) {
-    try {
-      console.log('[Explore] Trying Pixabay image query:', {
-        place: place.title,
-        query,
-      });
-
-      const image = await searchPixabay(query);
-
-      if (image?.imageUrl) {
-        console.log('[Explore] Pixabay image found:', {
-          place: place.title,
-          query,
-          imageUrl: image.imageUrl,
-        });
-
-        return image;
-      }
-    } catch (error) {
-      console.error('[Explore] Pixabay query failed:', {
-        place: place.title,
-        query,
-        error:
-          error instanceof Error
-            ? error.message
-            : error,
-      });
-    }
-  }
-
-  throw new Error(
-    `Pixabay could not find a suitable image for "${place.title}" (${place.location}). Tried ${queries.length} different image searches: ${queries.join('; ')}.`,
-  );
+function applyImageToPlace(place: ExplorePlace, image: PixabayImage): void {
+  place.imageUrl = image.imageUrl;
+  place.photographer = image.photographer;
+  place.photographerUrl = image.photographerUrl;
+  place.photoUrl = image.photoUrl;
 }
-
 
 async function attachImages(
-  feed: ExploreFeed,
-): Promise<ExploreFeed> {
-  const places = [
-    ...feed.dailyRecs,
-    ...feed.sections.flatMap(
-      (section) => section.places,
-    ),
-  ];
+  places: ExplorePlace[],
+  maxNewSearches: number,
+): Promise<void> {
+  if (places.length === 0) return;
 
-  if (places.length === 0) {
-    throw new Error(
-      'Cannot attach images because the generated feed is empty.',
-    );
-  }
-
-  const unique = new Map<string, ExplorePlace>();
+  const grouped = new Map<string, { query: string; places: ExplorePlace[] }>();
 
   for (const place of places) {
-    const query = normalizeImageQuery(
-      place.imageQuery ??
-        `${place.title} ${place.location}`,
-    ).toLowerCase();
+    const query = getPlaceImageQuery(place);
+    if (!query) continue;
 
-    if (!query) {
-      throw new Error(
-        `Missing image query for "${place.title}".`,
-      );
-    }
+    const key = query.toLowerCase();
+    const existing = grouped.get(key);
 
-    if (!unique.has(query)) {
-      unique.set(query, place);
+    if (existing) {
+      existing.places.push(place);
+    } else {
+      grouped.set(key, { query, places: [place] });
     }
   }
 
-  const results = new Map<string, PixabayImage>();
-  const jobs = [...unique.entries()];
-  let nextJob = 0;
+  const jobs: Array<{
+    query: string;
+    places: ExplorePlace[];
+  }> = [];
 
-  const worker = async () => {
-    while (true) {
-      const index = nextJob++;
+  let cacheHits = 0;
 
-      if (index >= jobs.length) return;
+  for (const group of grouped.values()) {
+    const cached = getCachedImage(group.query);
 
-      const [query, place] = jobs[index];
+    if (cached === undefined) {
+      jobs.push(group);
+      continue;
+    }
 
-      const image = await getPixabayImage(place);
+    if (cached) {
+      cacheHits += 1;
 
-      if (!image.imageUrl) {
-        throw new Error(
-          `No image URL was returned for "${place.title}".`,
-        );
+      for (const place of group.places) {
+        applyImageToPlace(place, cached);
       }
+    }
+  }
 
-      results.set(query, image);
+  const selectedJobs = jobs.slice(0, Math.max(0, maxNewSearches));
+
+  let nextJob = 0;
+  let rateLimited = false;
+  let successfulSearches = 0;
+
+  const worker = async (): Promise<void> => {
+    while (!rateLimited) {
+      const index = nextJob++;
+      if (index >= selectedJobs.length) return;
+
+      const job = selectedJobs[index];
+
+      try {
+        const image = await searchPixabay(job.query);
+
+        if (!image) {
+          console.warn('[Explore] No Pixabay image found:', job.query);
+          continue;
+        }
+
+        successfulSearches += 1;
+
+        for (const place of job.places) {
+          applyImageToPlace(place, image);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+
+        if (message === 'PIXABAY_RATE_LIMITED') {
+          rateLimited = true;
+          console.warn('[Explore] Pixabay rate limit reached. Stopping image searches.');
+          return;
+        }
+
+        console.error('[Explore] Image search failed:', {
+          query: job.query,
+          error: message,
+        });
+      }
     }
   };
 
   await Promise.all(
     Array.from(
-      {
-        length: Math.min(6, jobs.length),
-      },
+      { length: Math.min(2, selectedJobs.length) },
       () => worker(),
     ),
   );
 
-  for (const place of places) {
-    const query = normalizeImageQuery(
-      place.imageQuery ??
-        `${place.title} ${place.location}`,
-    ).toLowerCase();
-
-    const image = results.get(query);
-
-    if (!image?.imageUrl) {
-      throw new Error(
-        `Image attachment failed for "${place.title}".`,
-      );
-    }
-
-    place.imageUrl = image.imageUrl;
-    place.photographer = image.photographer;
-    place.photographerUrl = image.photographerUrl;
-    place.photoUrl = image.photoUrl;
-  }
-
-  const missingImages = places.filter(
-    (place) =>
-      typeof place.imageUrl !== 'string' ||
-      !place.imageUrl.trim(),
+  const missing = places.filter(
+    (place) => !place.imageUrl || !place.imageUrl.trim(),
   );
 
-  if (missingImages.length > 0) {
-    throw new Error(
-      `Image verification failed. ${missingImages.length} places are missing images.`,
-    );
-  }
-
-  console.log('ROMR: image attachment complete', {
+  console.log('[Explore] Image attachment summary:', {
     totalPlaces: places.length,
-    imagesAttached: places.length,
+    uniqueQueries: grouped.size,
+    cacheHits,
+    newSearches: selectedJobs.length,
+    successfulSearches,
+    rateLimited,
+    missingImages: missing.length,
   });
-
-  return feed;
-}
-
-/* -------------------------------------------------------------------------- */
-/* FINAL FEED VALIDATION                                                      */
-/* -------------------------------------------------------------------------- */
-
-function validateGeneratedFeed(
-  feed: ExploreFeed,
-  stage: Stage,
-): void {
-  const expectedIds = getStageSectionIds(stage);
-
-  if (stage === 'initial' && feed.dailyRecs.length !== 15) {
-    throw new Error(
-      `Initial generation must contain 15 Daily Recs. Received ${feed.dailyRecs.length}.`,
-    );
-  }
-
-  if (stage !== 'initial' && feed.dailyRecs.length !== 0) {
-    throw new Error(
-      `The ${stage} stage must not contain Daily Recs.`,
-    );
-  }
-
-  const expectedSectionCount =
-    expectedIds.length + (stage === 'additional' ? 3 : 0);
-
-  if (feed.sections.length !== expectedSectionCount) {
-    throw new Error(
-      `The ${stage} stage must contain ${expectedSectionCount} sections. Received ${feed.sections.length}.`,
-    );
-  }
-
-  for (const id of expectedIds) {
-    const section = feed.sections.find(
-      (item) => item.id === id,
-    );
-
-    if (!section) {
-      throw new Error(
-        `The generated feed is missing section "${id}".`,
-      );
-    }
-
-    if (section.places.length !== 3) {
-      throw new Error(
-        `Section "${id}" must contain exactly 3 places.`,
-      );
-    }
-  }
-
-  if (stage === 'additional') {
-    for (const devPick of DEV_PICKS) {
-      const section = feed.sections.find(
-        (item) => item.id === devPick.id,
-      );
-
-      if (!section || section.places.length !== 3) {
-        throw new Error(
-          `The Dev Picks section "${devPick.id}" is incomplete.`,
-        );
-      }
-    }
-  }
-
-  const allPlaces = [
-    ...feed.dailyRecs,
-    ...feed.sections.flatMap(
-      (section) => section.places,
-    ),
-  ];
-
-  for (const place of allPlaces) {
-    if (
-      typeof place.imageUrl !== 'string' ||
-      !place.imageUrl.trim()
-    ) {
-      throw new Error(
-        `The place "${place.title}" is missing its image.`,
-      );
-    }
-  }
-}
-
-/* -------------------------------------------------------------------------- */
-/* GROQ REQUEST                                                               */
-/* -------------------------------------------------------------------------- */
-
-/*
- * The model occasionally returns a short batch (e.g. 13 Daily Recs instead of
- * 15). That's random, so a fresh attempt usually fixes it: try up to 3 times
- * before giving up. Still ONE Groq request per attempt, never split.
- */
-const MAX_GROQ_ATTEMPTS = 3;
-
-async function requestGroqFeed(
-  apiKey: string,
-  preferences: ExploreRequest,
-): Promise<ExploreFeed> {
-  let lastError: unknown;
-
-  for (let attempt = 1; attempt <= MAX_GROQ_ATTEMPTS; attempt += 1) {
-    try {
-      return await requestGroqFeedOnce(apiKey, preferences);
-    } catch (error) {
-      lastError = error;
-
-      console.error(
-        `[Explore] Groq attempt ${attempt}/${MAX_GROQ_ATTEMPTS} failed:`,
-        error,
-      );
-    }
-  }
-
-  throw lastError;
-}
-
-async function requestGroqFeedOnce(
-  apiKey: string,
-  preferences: ExploreRequest,
-): Promise<ExploreFeed> {
-  const stage = preferences.stage;
-
-  /*
-   * IMPORTANT:
-   * This function makes ONE Groq request for the supplied stage.
-   *
-   * The app has three separate requests:
-   * 1. initial
-   * 2. nearYou
-   * 3. additional
-   *
-   * Do not split the initial stage into multiple Groq requests.
-   */
-
-  const response = await fetch(GROQ_API_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      messages: [
-        {
-          role: 'system',
-          content: getSystemPrompt(stage),
-        },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            onboardingPreferences: {
-              destinations: preferences.destinations,
-              travelScope: preferences.travelScope,
-              travellerTypes: preferences.travellerTypes,
-              homeCity: preferences.homeCity,
-              homeCountry: preferences.homeCountry,
-            },
-            instruction:
-              stage === 'initial'
-                ? 'Generate the complete INITIAL Explore batch in this single request. Return exactly 15 fully populated Daily Rec objects in the required category order, plus all three initial sections with exactly three fully populated places each. Do not abbreviate objects or omit required fields.'
-                : stage === 'nearYou'
-                  ? 'Generate the complete NEAR YOU Explore batch in this single request. Return the three requested Near You sections, each containing exactly three fully populated places. Return an empty dailyRecs array.'
-                  : 'Generate the complete ADDITIONAL Explore batch in this single request. Return the three requested additional sections, each containing exactly three fully populated places. Return an empty dailyRecs array. Do not generate Dev Picks because the backend adds them separately.',
-          }),
-        },
-      ],
-      response_format: {
-        type: 'json_object',
-      },
-      include_reasoning: false,
-      reasoning_effort: 'low',
-      max_completion_tokens:
-        stage === 'initial' ? 24000 : 10000,
-      temperature: 0.4,
-    }),
-  });
-
-  const responseText = await response.text();
-
-  let result: GroqResponse;
-
-  try {
-    result = JSON.parse(responseText) as GroqResponse;
-  } catch {
-    console.error(
-      '[Explore] Groq returned a non-JSON API response:',
-      responseText,
-    );
-
-    throw new Error(
-      'Groq returned an invalid API response.',
-    );
-  }
-
-  if (!response.ok) {
-    console.error('[Explore] Groq API error:', {
-      stage,
-      status: response.status,
-      result,
-    });
-
-    throw new Error(
-      result.error?.message ??
-        'Groq could not generate the Explore feed.',
-    );
-  }
-
-  const choice = result.choices?.[0];
-  const content = choice?.message?.content;
-
-  console.log('[Explore] Groq generation finished:', {
-    stage,
-    finishReason: choice?.finish_reason,
-    contentLength: content?.length ?? 0,
-    hasContent: !!content?.trim(),
-  });
-
-  if (!content?.trim()) {
-    console.error('[Explore] Groq returned no message content:', {
-      stage,
-      choice,
-      apiResponse: responseText.slice(0, 12000),
-    });
-
-    throw new Error(
-      'The AI returned an empty Explore feed.',
-    );
-  }
-
-  if (choice?.finish_reason === 'length') {
-    console.error('[Explore] Groq hit its output token limit:', {
-      stage,
-      contentLength: content.length,
-      contentPreview: content.slice(0, 20000),
-    });
-
-    throw new Error(
-      'Groq reached its output token limit before completing this batch. Increase the output token allowance or reduce the amount of generated content.',
-    );
-  }
-
-  /*
-   * DIAGNOSTICS:
-   * Inspect the actual Groq response before parsing and validation.
-   */
-
-  console.log(
-    '[Explore] RAW GROQ CONTENT:',
-    content.slice(0, 30000),
-  );
-
-  try {
-    const parsedContent: unknown = JSON.parse(
-      content
-        .replace(/^```(?:json)?\s*/i, '')
-        .replace(/\s*```$/, '')
-        .trim(),
-    );
-
-    if (isRecord(parsedContent)) {
-      console.log('[Explore] GROQ ROOT KEYS:', {
-        stage,
-        keys: Object.keys(parsedContent),
-      });
-
-      console.log('[Explore] GROQ DAILY RECS DIAGNOSTIC:', {
-        stage,
-        dailyRecsExists: Object.prototype.hasOwnProperty.call(
-          parsedContent,
-          'dailyRecs',
-        ),
-        dailyRecsIsArray: Array.isArray(
-          parsedContent.dailyRecs,
-        ),
-        dailyRecsCount: Array.isArray(
-          parsedContent.dailyRecs,
-        )
-          ? parsedContent.dailyRecs.length
-          : null,
-        dailyRecsValue: parsedContent.dailyRecs,
-      });
-
-      console.log('[Explore] GROQ SECTIONS DIAGNOSTIC:', {
-        stage,
-        sectionsExists: Object.prototype.hasOwnProperty.call(
-          parsedContent,
-          'sections',
-        ),
-        sectionsIsArray: Array.isArray(
-          parsedContent.sections,
-        ),
-        sectionsCount: Array.isArray(
-          parsedContent.sections,
-        )
-          ? parsedContent.sections.length
-          : null,
-        sectionIds: Array.isArray(parsedContent.sections)
-          ? parsedContent.sections
-              .filter(isRecord)
-              .map((section) => section.id)
-          : [],
-      });
-
-      if (Array.isArray(parsedContent.dailyRecs)) {
-        parsedContent.dailyRecs.forEach(
-          (recommendation, index) => {
-            const validationError =
-              getPlaceValidationError(recommendation);
-
-            if (validationError) {
-              console.error(
-                '[Explore] GROQ DAILY REC FIELD ERROR:',
-                {
-                  position: index + 1,
-                  validationError,
-                  recommendation,
-                },
-              );
-            }
-          },
-        );
-      }
-    } else {
-      console.error(
-        '[Explore] Groq JSON root was not an object:',
-        parsedContent,
-      );
-    }
-  } catch (error) {
-    console.error(
-      '[Explore] Could not inspect Groq content as JSON:',
-      error,
-    );
-
-    console.error(
-      '[Explore] Unparsed Groq content:',
-      content.slice(0, 30000),
-    );
-  }
-
-  return parseFeed(content, stage);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2067,33 +1504,22 @@ export default async function handler(
   req: VercelRequest,
   res: VercelResponse,
 ) {
-  res.setHeader(
-    'Access-Control-Allow-Origin',
-    '*',
-  );
-
-  res.setHeader(
-    'Access-Control-Allow-Methods',
-    'POST, OPTIONS',
-  );
-
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'Content-Type, Authorization',
-  );
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
   }
 
   if (req.method !== 'POST') {
-    return res
-      .status(405)
-      .json({ error: 'Method not allowed.' });
+    return res.status(405).json({ error: 'Method not allowed.' });
   }
 
   try {
-    const preferences = validateRequest(req.body);
+    const ipLocation = getVercelIpLocation(req);
+    const preferences = validateRequest(req.body, ipLocation);
+
     const apiKey = process.env.GROQ_API_KEY;
 
     if (!apiKey) {
@@ -2104,98 +1530,118 @@ export default async function handler(
 
     if (!process.env.PIXABAY_API_KEY) {
       return res.status(500).json({
-        error:
-          'Pixabay API key is not configured. Add PIXABAY_API_KEY to your Vercel environment variables.',
+        error: 'Pixabay API key is not configured.',
       });
     }
+
+    const body = isRecord(req.body) ? req.body : {};
+    const onboarding = isRecord(body.onboarding) ? body.onboarding : body;
+
+    const requestHasLocation =
+      (typeof body.homeCity === 'string' && !!body.homeCity.trim()) ||
+      (typeof body.homeCountry === 'string' && !!body.homeCountry.trim()) ||
+      (typeof onboarding.homeCity === 'string' && !!onboarding.homeCity.trim()) ||
+      (typeof onboarding.homeCountry === 'string' && !!onboarding.homeCountry.trim());
+
+    const ipHasLocation = !!ipLocation.homeCity || !!ipLocation.homeCountry;
 
     console.log('ROMR: starting Explore generation', {
       stage: preferences.stage,
       homeCity: preferences.homeCity,
       homeCountry: preferences.homeCountry,
+      locationSource: requestHasLocation
+        ? 'request'
+        : ipHasLocation
+          ? 'vercel-ip'
+          : 'unavailable',
       destinations: preferences.destinations,
       travelScope: preferences.travelScope,
       travellerTypes: preferences.travellerTypes,
+      pendingPlaces: preferences.pendingPlaces.length,
     });
 
-    /*
-     * STEP 1:
-     * Make ONE Groq request for the requested stage.
-     *
-     * initial   = Daily Recs + initial sections
-     * nearYou   = Near You sections
-     * additional = additional sections + backend Dev Picks
-     */
+    const feed = await requestGroqFeed(apiKey, preferences);
 
-    const feed = await requestGroqFeed(
-      apiKey,
-      preferences,
-    );
+    validateGeneratedFeed(feed, preferences.stage);
 
-    /*
-     * STEP 2:
-     * Validate the generated recommendations before
-     * attempting to attach images.
-     */
+    const generatedPlaces = [
+      ...feed.dailyRecs,
+      ...feed.sections.flatMap((section) => section.places),
+    ];
+
+    let imageUpdates: ExplorePlace[] = [];
 
     if (preferences.stage === 'initial') {
-      if (feed.dailyRecs.length !== 15) {
-        throw new Error(
-          'Initial generation did not produce all 15 Daily Recs.',
-        );
-      }
+      // 15 Daily Recs + 9 section places.
+      await attachImages(generatedPlaces, 17);
+    } else if (preferences.stage === 'nearYou') {
+      // Pending image updates + 9 newly generated places.
+      await attachImages(
+        [...preferences.pendingPlaces, ...generatedPlaces],
+        16,
+      );
+
+      imageUpdates = preferences.pendingPlaces
+        .filter((place) => !!place.imageUrl?.trim())
+        .map((place) => ({ ...place }));
+    } else {
+      // 9 generated places + 9 Dev Picks.
+      // Dev Picks are already inside generatedPlaces.
+      await attachImages(generatedPlaces, 18);
     }
 
-    /*
-     * STEP 3:
-     * Attach images to every generated place.
-     *
-     * For the additional stage, this includes all nine
-     * hard-coded Dev Picks.
-     */
+    validateGeneratedFeed(feed, preferences.stage);
 
-    await attachImages(feed);
+    const allPlaces = [
+      ...feed.dailyRecs,
+      ...feed.sections.flatMap((section) => section.places),
+    ];
 
-    /*
-     * STEP 4:
-     * Verify the complete response before sending it.
-     */
-
-    validateGeneratedFeed(
-      feed,
-      preferences.stage,
-    );
+    const imagesAttached = allPlaces.filter(
+      (place) => !!place.imageUrl?.trim(),
+    ).length;
 
     console.log('ROMR: Explore stage completed', {
       stage: preferences.stage,
       dailyRecs: feed.dailyRecs.length,
-      sections: feed.sections.length,
-      totalPlaces:
-        feed.dailyRecs.length +
-        feed.sections.reduce(
-          (total, section) =>
-            total + section.places.length,
-          0,
-        ),
-      allImagesAttached: true,
+      sections: feed.sections.map((section) => ({
+        id: section.id,
+        places: section.places.length,
+      })),
+      totalPlaces: allPlaces.length,
+      imagesAttached,
+      missingImages: allPlaces.length - imagesAttached,
+      pendingImageUpdates: imageUpdates.length,
     });
 
     return res.status(200).json({
       feed,
+      imageUpdates,
       stage: preferences.stage,
       generatedAt: new Date().toISOString(),
     });
   } catch (error) {
-    console.error(
-      'Explore generation error:',
-      error,
-    );
+    console.error('[Explore] Generation error:', error);
 
-    return res.status(500).json({
-      error:
-        error instanceof Error
-          ? error.message
-          : 'Something went wrong generating Explore.',
-    });
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Something went wrong generating Explore.';
+
+    if (
+      message.toLowerCase().includes('approximate location') ||
+      message.toLowerCase().includes('home location could not be determined')
+    ) {
+      return res.status(422).json({ error: message });
+    }
+
+    if (message.toLowerCase().includes('rate limit')) {
+      return res.status(429).json({
+        error: message,
+        retryable: true,
+      });
+    }
+
+    return res.status(500).json({ error: message });
   }
 }
