@@ -179,7 +179,11 @@ const ADDITIONAL_SECTION_IDS = [
   'hangout-relaxing-spaces',
 ];
 
-const ALLOWED_SCOPES = ['Local', 'Domestic', 'International'];
+const ALLOWED_SCOPES = [
+  'Local',
+  'Domestic',
+  'International',
+];
 
 const ALLOWED_TRAVELLER_TYPES = [
   'Frequent Traveler',
@@ -472,13 +476,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function normalizeList(value: unknown): string[] {
-  if (typeof value === 'string') return [value];
+  if (typeof value === 'string') {
+    return [value.trim()].filter(Boolean);
+  }
 
   if (!Array.isArray(value)) return [];
 
-  return value.filter(
-    (item): item is string => typeof item === 'string',
-  );
+  return value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
 function normalizeDestinations(value: unknown): string[] {
@@ -516,7 +523,6 @@ function validateRequest(value: unknown): ExploreRequest {
     throw new Error('Invalid onboarding preferences.');
   }
 
-  // Supports either direct preferences or an "onboarding" object.
   const onboarding = isRecord(value.onboarding)
     ? value.onboarding
     : value;
@@ -578,6 +584,16 @@ function validateRequest(value: unknown): ExploreRequest {
     throw new Error('Invalid generation stage.');
   }
 
+  /*
+   * Near You must have an actual home location.
+   * Do not pretend worldwide recommendations are nearby.
+   */
+  if (stage === 'nearYou' && !homeCity && !homeCountry) {
+    throw new Error(
+      'A home location is required to generate Near You recommendations. Please enable location access or provide your home city.',
+    );
+  }
+
   return {
     destinations,
     travelScope,
@@ -630,16 +646,56 @@ function normalizePlace(
       ? value.location.trim()
       : '';
 
-  if (!title || !location) return null;
+  const description =
+    typeof value.description === 'string'
+      ? value.description.trim()
+      : '';
+
+  const why =
+    typeof value.why === 'string'
+      ? value.why.trim()
+      : '';
+
+  const bestTime =
+    typeof value.bestTime === 'string'
+      ? value.bestTime.trim()
+      : '';
+
+  const detail =
+    typeof value.detail === 'string'
+      ? value.detail.trim()
+      : '';
+
+  const imageQuery =
+    typeof value.imageQuery === 'string'
+      ? value.imageQuery.trim()
+      : '';
+
+  if (
+    !title ||
+    !location ||
+    !description ||
+    !why ||
+    !bestTime ||
+    !imageQuery
+  ) {
+    return null;
+  }
 
   const labels = getCategoryLabels(category);
 
   const highlights = Array.isArray(value.highlights)
-    ? value.highlights.filter(
-        (item): item is string =>
-          typeof item === 'string' && !!item.trim(),
-      )
+    ? value.highlights
+        .filter(
+          (item): item is string =>
+            typeof item === 'string' && !!item.trim(),
+        )
+        .map((item) => item.trim())
     : [];
+
+  if (highlights.length < 2) {
+    return null;
+  }
 
   const id =
     typeof value.id === 'string' && value.id.trim()
@@ -650,37 +706,15 @@ function normalizePlace(
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')}`;
 
-  const description =
-    typeof value.description === 'string'
-      ? value.description.trim()
-      : '';
-
-  const detail =
-    typeof value.detail === 'string'
-      ? value.detail.trim()
-      : description;
-
-  const imageQuery =
-    typeof value.imageQuery === 'string' &&
-    value.imageQuery.trim()
-      ? value.imageQuery.trim()
-      : `${title}, ${location}`;
-
   return {
     id,
     title,
-    detail,
+    detail: detail || description,
     category,
     location,
     description,
-    why:
-      typeof value.why === 'string'
-        ? value.why.trim()
-        : '',
-    bestTime:
-      typeof value.bestTime === 'string'
-        ? value.bestTime.trim()
-        : '',
+    why,
+    bestTime,
     highlights,
     imageQuery,
     flightTime:
@@ -703,11 +737,11 @@ function normalizePlace(
         : labels.third,
     action:
       typeof value.action === 'string'
-        ? value.action
+        ? value.action.trim()
         : undefined,
     developer:
       typeof value.developer === 'string'
-        ? value.developer
+        ? value.developer.trim()
         : undefined,
   };
 }
@@ -729,30 +763,56 @@ function getSystemPrompt(stage: Stage): string {
 - ID: "${section.id}"
   Category: "${section.category}"
   Title: "${section.title}"
-  Generate exactly 3 different places.
+  Generate EXACTLY 3 different places.
 `,
     )
     .join('');
 
   const dailyPrompt =
     stage === 'initial'
-      ? 'Return exactly 15 dailyRecs: first 5 Travel, next 5 Food, final 5 Hang Out. Every daily recommendation needs action "Start Planning".'
+      ? `
+Return EXACTLY 15 dailyRecs:
+- First 5 must be Travel.
+- Next 5 must be Food.
+- Final 5 must be Hang Out.
+Every daily recommendation needs action "Start Planning".
+`
       : 'Return dailyRecs as an empty array.';
 
+  const nearYouPrompt =
+    stage === 'nearYou'
+      ? `
+NEAR YOU IS A STRICT LOCAL DISCOVERY REQUEST.
+
+The user's home city and country are provided in the user message.
+Every recommendation must be located in or genuinely close to that home location.
+
+Do not recommend places in another city or country.
+Do not treat an entire country as a nearby location.
+Do not invent distances or claim a place is nearby unless its location supports that.
+If the home location is insufficient to make a genuine local recommendation, do not invent one.
+`
+      : '';
+
   return `
-You are ROMR, a worldwide travel and local-discovery recommendation engine.
+You are ROMR, a high-quality worldwide travel and local-discovery recommendation engine.
 
-Use the supplied onboarding preferences. Support destinations worldwide.
+Use the supplied onboarding preferences.
+Support destinations worldwide.
 Do not assume default destinations.
+Do not invent recommendations just to fill space.
 
-Local prioritizes the supplied home city.
-Domestic prioritizes the supplied home country.
-International prioritizes places outside the supplied home country.
+TRAVEL SCOPE:
+- Local prioritizes the supplied home city and nearby area.
+- Domestic prioritizes places within the supplied home country.
+- International prioritizes places outside the supplied home country.
 
+Use real, recognizable destinations, venues, food experiences, and activities.
+Do not invent businesses, attractions, or venues.
 Do not invent precise addresses, opening hours, live availability, ratings, or current schedules.
-Keep descriptions concise.
+Keep descriptions concise and useful.
 Every place must match its category.
-imageQuery must describe a real recognizable place or photographic scene.
+Every place must have a specific imageQuery that describes the actual subject to photograph.
 
 TRAVEL:
 bestTime is a season or abbreviated months.
@@ -779,6 +839,8 @@ REQUESTED SECTIONS:
 ${sectionsPrompt}
 
 ${dailyPrompt}
+
+${nearYouPrompt}
 
 Return valid JSON only, using this structure:
 
@@ -811,14 +873,18 @@ Return valid JSON only, using this structure:
   ]
 }
 
-Return only the requested section IDs.
-Each requested section should contain up to 3 relevant places, ideally exactly 3.
-Do not add unrelated sections.
-For nearYou, prioritize the supplied home city and nearby area.
-For initial, return 15 daily recommendations in the requested category order.
-For nearYou and additional, dailyRecs must be an empty array.
-Do not generate Dev Picks. The backend appends those separately.
-For Food and Hang Out, use their respective fact labels rather than travel labels.
+STRICT OUTPUT REQUIREMENTS:
+- Return every requested section ID.
+- Each requested section MUST contain EXACTLY 3 valid places.
+- Do not return fewer places.
+- Do not duplicate places within a section.
+- Do not add unrelated sections.
+- Do not omit required fields.
+- For initial, return exactly 15 daily recommendations in the requested category order.
+- For nearYou and additional, dailyRecs must be an empty array.
+- Do not generate Dev Picks. The backend appends those separately.
+- For Food and Hang Out, use their respective fact labels rather than travel labels.
+- Return JSON only. No markdown fences or explanations.
 `;
 }
 
@@ -865,17 +931,19 @@ function parseFeed(
   const dailyRecs: ExplorePlace[] = [];
 
   if (stage === 'initial') {
+    if (rawDaily.length !== 15) {
+      throw new Error(
+        `Daily Recs generation was incomplete. Expected 15 recommendations but received ${rawDaily.length}.`,
+      );
+    }
+
     const dailyCategories: Category[] = [
       ...Array<Category>(5).fill('Travel'),
       ...Array<Category>(5).fill('Food'),
       ...Array<Category>(5).fill('Hang Out'),
     ];
 
-    for (
-      let index = 0;
-      index < Math.min(rawDaily.length, 15);
-      index += 1
-    ) {
+    for (let index = 0; index < 15; index += 1) {
       const category = dailyCategories[index];
 
       const place = normalizePlace(
@@ -884,69 +952,115 @@ function parseFeed(
         index,
       );
 
-      if (place) {
-        place.action =
-          isRecord(rawDaily[index]) &&
-          typeof rawDaily[index].action === 'string'
-            ? rawDaily[index].action
-            : 'Start Planning';
-
-        dailyRecs.push(place);
+      if (!place) {
+        throw new Error(
+          `Daily Recs generation returned an invalid ${category} recommendation at position ${index + 1}.`,
+        );
       }
+
+      const rawPlace = rawDaily[index];
+
+      place.action =
+        isRecord(rawPlace) &&
+        typeof rawPlace.action === 'string' &&
+        rawPlace.action.trim()
+          ? rawPlace.action.trim()
+          : 'Start Planning';
+
+      dailyRecs.push(place);
     }
+  } else if (rawDaily.length > 0) {
+    throw new Error(
+      `The ${stage} stage unexpectedly returned Daily Recs.`,
+    );
   }
 
   /*
-   * Always return the expected section containers for this stage.
-   * Missing or invalid Groq places remain empty.
-   * No replacement recommendations are inserted.
+   * Every stage must return all three requested sections.
+   * Each section must contain exactly three valid places.
+   * No fallback content is inserted.
    */
 
   const expectedIds = getStageSectionIds(stage);
 
-  const sections: ExploreSection[] = expectedIds.flatMap(
-    (id) => {
-      const definition = SECTION_DEFINITIONS.find(
-        (section) => section.id === id,
+  const sections: ExploreSection[] = [];
+
+  for (const id of expectedIds) {
+    const definition = SECTION_DEFINITIONS.find(
+      (section) => section.id === id,
+    );
+
+    if (!definition) {
+      throw new Error(
+        `Missing section definition: ${id}`,
+      );
+    }
+
+    const matchingSections = rawSections.filter(
+      (section) =>
+        isRecord(section) && section.id === id,
+    );
+
+    if (matchingSections.length !== 1) {
+      throw new Error(
+        `The AI did not return exactly one "${definition.title}" section (${id}).`,
+      );
+    }
+
+    const rawSection = matchingSections[0];
+
+    if (
+      !isRecord(rawSection) ||
+      !Array.isArray(rawSection.places) ||
+      rawSection.places.length !== 3
+    ) {
+      throw new Error(
+        `The "${definition.title}" section must contain exactly 3 places.`,
+      );
+    }
+
+    const places: ExplorePlace[] = [];
+
+    for (
+      let index = 0;
+      index < rawSection.places.length;
+      index += 1
+    ) {
+      const place = normalizePlace(
+        rawSection.places[index],
+        definition.category,
+        index,
       );
 
-      if (!definition) return [];
+      if (!place) {
+        throw new Error(
+          `The "${definition.title}" section contains an invalid place at position ${index + 1}.`,
+        );
+      }
 
-      const rawSection = rawSections.find(
-        (section) =>
-          isRecord(section) && section.id === id,
-      );
+      places.push(place);
+    }
 
-      const places: ExplorePlace[] =
-        isRecord(rawSection) &&
-        Array.isArray(rawSection.places)
-          ? rawSection.places
-              .map((place, index) =>
-                normalizePlace(
-                  place,
-                  definition.category,
-                  index,
-                ),
-              )
-              .filter(
-                (place): place is ExplorePlace =>
-                  place !== null,
-              )
-              .slice(0, 3)
-          : [];
+    sections.push({
+      id: definition.id,
+      title: definition.title,
+      subtitle: definition.subtitle,
+      category: definition.category,
+      refine: definition.refine,
+      places,
+    });
+  }
 
-      return [
-        {
-          id: definition.id,
-          title: definition.title,
-          subtitle: definition.subtitle,
-          category: definition.category,
-          refine: definition.refine,
-          places,
-        },
-      ];
-    },
-  );
+  if (rawSections.length !== expectedIds.length) {
+    throw new Error(
+      `The ${stage} stage returned unexpected or missing sections. Expected ${expectedIds.length}, received ${rawSections.length}.`,
+    );
+  }
+
+  /*
+   * Dev Picks are added only during the additional stage.
+   * They are included in image attachment below.
+   */
 
   if (stage === 'additional') {
     sections.push(...createDevPickSections());
@@ -1009,7 +1123,11 @@ async function searchPixabay(
 
   const apiKey = process.env.PIXABAY_API_KEY;
 
-  if (!apiKey) return null;
+  if (!apiKey) {
+    throw new Error(
+      'PIXABAY_API_KEY is not configured in the Vercel environment variables.',
+    );
+  }
 
   const url = new URL(PIXABAY_API_URL);
 
@@ -1018,26 +1136,32 @@ async function searchPixabay(
   url.searchParams.set('image_type', 'photo');
   url.searchParams.set('orientation', 'horizontal');
   url.searchParams.set('safesearch', 'true');
-  url.searchParams.set('per_page', '3');
+  url.searchParams.set('per_page', '5');
   url.searchParams.set('min_width', '640');
 
   const response = await fetch(url.toString());
 
   if (!response.ok) {
+    const errorText = await response.text();
+
     console.error(
       'Pixabay search failed:',
       response.status,
-      await response.text(),
+      errorText,
     );
 
-    return null;
+    throw new Error(
+      `Pixabay image search failed (${response.status}).`,
+    );
   }
 
   const data = (await response.json()) as {
     hits?: PixabayPhoto[];
   };
 
-  const photo = data.hits?.[0];
+  const photo = data.hits?.find(
+    (hit) => !!(hit.largeImageURL ?? hit.webformatURL),
+  );
 
   const imageUrl =
     photo?.largeImageURL ?? photo?.webformatURL;
@@ -1071,17 +1195,41 @@ async function searchPixabay(
 
 async function getPixabayImage(
   place: ExplorePlace,
-): Promise<PixabayImage | null> {
-  const query = normalizeImageQuery(
-    place.imageQuery ?? `${place.title}, ${place.location}`,
+): Promise<PixabayImage> {
+  const primaryQuery = normalizeImageQuery(
+    place.imageQuery ??
+      `${place.title} ${place.location}`,
   );
 
-  try {
-    return await searchPixabay(query);
-  } catch (error) {
-    console.error('Pixabay request failed:', error);
-    return null;
+  const secondaryQuery = normalizeImageQuery(
+    `${place.title} ${place.location}`,
+  );
+
+  /*
+   * Try the AI's specific image query first.
+   * If that query has no results, retry using the actual
+   * recommendation name and location.
+   *
+   * This does not substitute an unrelated image.
+   */
+
+  const primaryImage = await searchPixabay(primaryQuery);
+
+  if (primaryImage) return primaryImage;
+
+  if (
+    secondaryQuery.toLowerCase() !==
+    primaryQuery.toLowerCase()
+  ) {
+    const secondaryImage =
+      await searchPixabay(secondaryQuery);
+
+    if (secondaryImage) return secondaryImage;
   }
+
+  throw new Error(
+    `Pixabay could not find a suitable image for "${place.title}" (${place.location}).`,
+  );
 }
 
 async function attachImages(
@@ -1094,6 +1242,12 @@ async function attachImages(
     ),
   ];
 
+  if (places.length === 0) {
+    throw new Error(
+      'Cannot attach images because the generated feed is empty.',
+    );
+  }
+
   const unique = new Map<string, ExplorePlace>();
 
   for (const place of places) {
@@ -1102,16 +1256,18 @@ async function attachImages(
         `${place.title} ${place.location}`,
     ).toLowerCase();
 
+    if (!query) {
+      throw new Error(
+        `Missing image query for "${place.title}".`,
+      );
+    }
+
     if (!unique.has(query)) {
       unique.set(query, place);
     }
   }
 
-  const results = new Map<
-    string,
-    PixabayImage | null
-  >();
-
+  const results = new Map<string, PixabayImage>();
   const jobs = [...unique.entries()];
   let nextJob = 0;
 
@@ -1123,10 +1279,15 @@ async function attachImages(
 
       const [query, place] = jobs[index];
 
-      results.set(
-        query,
-        await getPixabayImage(place),
-      );
+      const image = await getPixabayImage(place);
+
+      if (!image.imageUrl) {
+        throw new Error(
+          `No image URL was returned for "${place.title}".`,
+        );
+      }
+
+      results.set(query, image);
     }
   };
 
@@ -1139,23 +1300,135 @@ async function attachImages(
     ),
   );
 
+  /*
+   * Attach an image to every single place.
+   * Any missing image causes the whole request to fail.
+   */
+
   for (const place of places) {
     const query = normalizeImageQuery(
       place.imageQuery ??
         `${place.title} ${place.location}`,
     ).toLowerCase();
 
-    const image = results.get(query) ?? null;
+    const image = results.get(query);
 
-    place.imageUrl = image?.imageUrl ?? null;
-    place.photographer =
-      image?.photographer ?? null;
-    place.photographerUrl =
-      image?.photographerUrl ?? null;
-    place.photoUrl = image?.photoUrl ?? null;
+    if (!image?.imageUrl) {
+      throw new Error(
+        `Image attachment failed for "${place.title}".`,
+      );
+    }
+
+    place.imageUrl = image.imageUrl;
+    place.photographer = image.photographer;
+    place.photographerUrl = image.photographerUrl;
+    place.photoUrl = image.photoUrl;
   }
 
+  /*
+   * Final image verification.
+   */
+
+  const missingImages = places.filter(
+    (place) =>
+      typeof place.imageUrl !== 'string' ||
+      !place.imageUrl.trim(),
+  );
+
+  if (missingImages.length > 0) {
+    throw new Error(
+      `Image verification failed. ${missingImages.length} places are missing images.`,
+    );
+  }
+
+  console.log('ROMR: image attachment complete', {
+    totalPlaces: places.length,
+    imagesAttached: places.length,
+  });
+
   return feed;
+}
+
+/* -------------------------------------------------------------------------- */
+/* FINAL FEED VALIDATION                                                      */
+/* -------------------------------------------------------------------------- */
+
+function validateGeneratedFeed(
+  feed: ExploreFeed,
+  stage: Stage,
+): void {
+  const expectedIds = getStageSectionIds(stage);
+
+  if (stage === 'initial' && feed.dailyRecs.length !== 15) {
+    throw new Error(
+      `Initial generation must contain 15 Daily Recs. Received ${feed.dailyRecs.length}.`,
+    );
+  }
+
+  if (stage !== 'initial' && feed.dailyRecs.length !== 0) {
+    throw new Error(
+      `The ${stage} stage must not contain Daily Recs.`,
+    );
+  }
+
+  const expectedSectionCount =
+    expectedIds.length + (stage === 'additional' ? 3 : 0);
+
+  if (feed.sections.length !== expectedSectionCount) {
+    throw new Error(
+      `The ${stage} stage must contain ${expectedSectionCount} sections. Received ${feed.sections.length}.`,
+    );
+  }
+
+  for (const id of expectedIds) {
+    const section = feed.sections.find(
+      (item) => item.id === id,
+    );
+
+    if (!section) {
+      throw new Error(
+        `The generated feed is missing section "${id}".`,
+      );
+    }
+
+    if (section.places.length !== 3) {
+      throw new Error(
+        `Section "${id}" must contain exactly 3 places.`,
+      );
+    }
+  }
+
+  if (stage === 'additional') {
+    for (const devPick of DEV_PICKS) {
+      const section = feed.sections.find(
+        (item) => item.id === devPick.id,
+      );
+
+      if (!section || section.places.length !== 3) {
+        throw new Error(
+          `The Dev Picks section "${devPick.id}" is incomplete.`,
+        );
+      }
+    }
+  }
+
+  const allPlaces = [
+    ...feed.dailyRecs,
+    ...feed.sections.flatMap(
+      (section) => section.places,
+    ),
+  ];
+
+  for (const place of allPlaces) {
+    if (
+      typeof place.imageUrl !== 'string' ||
+      !place.imageUrl.trim()
+    ) {
+      throw new Error(
+        `The place "${place.title}" is missing its image.`,
+      );
+    }
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1191,7 +1464,7 @@ async function requestGroqFeed(
               homeCity: preferences.homeCity,
               homeCountry: preferences.homeCountry,
             },
-            instruction: `Generate only the ${stage} batch and return valid JSON.`,
+            instruction: `Generate only the ${stage} batch. Follow every required section and recommendation count. Return valid JSON.`,
           }),
         },
       ],
@@ -1299,9 +1572,22 @@ export default async function handler(
       });
     }
 
+    if (!process.env.PIXABAY_API_KEY) {
+      return res.status(500).json({
+        error:
+          'Pixabay API key is not configured. Add PIXABAY_API_KEY to your Vercel environment variables.',
+      });
+    }
+
+    console.log('ROMR: starting Explore generation', {
+      stage: preferences.stage,
+      homeCity: preferences.homeCity,
+      homeCountry: preferences.homeCountry,
+    });
+
     /*
-     * No recommendation fallback is used here.
-     * If Groq fails, the request returns an error.
+     * STEP 1:
+     * Generate the requested stage using Groq.
      */
 
     const feed = await requestGroqFeed(
@@ -1309,14 +1595,53 @@ export default async function handler(
       preferences,
     );
 
-    try {
-      await attachImages(feed);
-    } catch (error) {
-      console.error(
-        'Explore image attachment failed:',
-        error,
-      );
+    /*
+     * STEP 2:
+     * Validate the generated recommendations before
+     * attempting to attach images.
+     */
+
+    if (preferences.stage === 'initial') {
+      if (feed.dailyRecs.length !== 15) {
+        throw new Error(
+          'Initial generation did not produce all 15 Daily Recs.',
+        );
+      }
     }
+
+    /*
+     * STEP 3:
+     * Attach images to every generated place.
+     *
+     * For the additional stage, this includes all nine
+     * hard-coded Dev Picks.
+     */
+
+    await attachImages(feed);
+
+    /*
+     * STEP 4:
+     * Verify the complete response before sending it.
+     */
+
+    validateGeneratedFeed(
+      feed,
+      preferences.stage,
+    );
+
+    console.log('ROMR: Explore stage completed', {
+      stage: preferences.stage,
+      dailyRecs: feed.dailyRecs.length,
+      sections: feed.sections.length,
+      totalPlaces:
+        feed.dailyRecs.length +
+        feed.sections.reduce(
+          (total, section) =>
+            total + section.places.length,
+          0,
+        ),
+      allImagesAttached: true,
+    });
 
     return res.status(200).json({
       feed,
